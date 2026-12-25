@@ -141,6 +141,7 @@ export default function GroupOrderClient() {
 
   return (
     <form className="orderForm" onSubmit={submit}>
+      {shop && !allowed && <p role="status">استقبال هذا النوع من الطلبات متوقف مؤقتًا.</p>}
       {message && <p className="formError">{message}</p>}
 
       <section className="formSection">
@@ -150,7 +151,7 @@ export default function GroupOrderClient() {
             <button
               type="button"
               key={type}
-              disabled={uploading}
+              disabled={uploading || !(type==="شراء"?shop?.purchaseEnabled:shop?.rentalEnabled)}
               className={draft.orderType === type ? "choice active" : "choice"}
               onClick={() => setDraft((d) => ({
                 ...d,

@@ -47,7 +47,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --ignore-scripts playwright-core@1.56.1
           echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/browser/node_modules/playwright-core" >> "$GITHUB_ENV"
       - name: Checkout concurrency against demo Firestore
-        run: npx firebase emulators:exec --only firestore --project demo-graduation-morocco "node scripts/checkout.test.mjs"
+        run: npx firebase emulators:exec --only firestore,auth --project demo-graduation-morocco "node scripts/checkout.test.mjs"
 
   audit:
     runs-on: ubuntu-latest

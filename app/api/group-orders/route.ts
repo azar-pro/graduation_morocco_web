@@ -130,8 +130,8 @@ export async function POST(request: Request) {
 
       const shopSnap = await transaction.get(db.doc("settings/shop"));
       const shop = shopSnap.exists ? shopSnap.data() ?? {} : {};
-      if (shop.acceptingOrders === false || shop.maintenanceMode === true ||
-          (isPurchase && shop.purchaseEnabled === false) || (!isPurchase && shop.rentalEnabled === false)) {
+      if (shop.acceptingOrders !== true || shop.maintenanceMode !== false ||
+          (isPurchase && shop.purchaseEnabled !== true) || (!isPurchase && shop.rentalEnabled !== true)) {
         throw new Error("استقبال هذا النوع من الطلبات متوقف مؤقتًا.");
       }
       const rentalSecurityDepositUnit = !isPurchase

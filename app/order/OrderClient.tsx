@@ -183,6 +183,7 @@ export default function OrderClient() {
 
   return (
     <form className="orderForm" onSubmit={onSubmit}>
+      {!loadingData && (!shop.acceptingOrders || shop.maintenanceMode) && <p role="status">استقبال الطلبات متوقف مؤقتًا.</p>}
       {loadingData && <p className="formNotice">جاري تحميل المنتجات والأسعار الحالية…</p>}
       {message && <p className="formError">{message}</p>}
 
@@ -470,7 +471,7 @@ export default function OrderClient() {
         )}
       </aside>
 
-      <button className="submitOrder" type="submit" disabled={submitting || loadingData || uploading || !quote}>
+      <button className="submitOrder" type="submit" disabled={submitting || loadingData || uploading || !quote || !shop.acceptingOrders || shop.maintenanceMode}>
         {submitting ? "جاري إرسال الطلب…" : "تأكيد وإرسال الطلب"}
       </button>
       <p className="privacyNote">لا تحتاج إلى حساب. تُستخدم بياناتك لمعالجة الطلب والتواصل معك فقط.</p>

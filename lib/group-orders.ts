@@ -76,16 +76,8 @@ export async function submitGroupOrder(draft: GroupOrderDraft, idempotencyKey: s
   );
   if (!scheduled.isValid) throw new Error("موعد الطلب غير صالح.");
   const members = draft.members.map((x) => x.trim()).filter(Boolean);
-  const membersExcelUrl = draft.orderType === "شراء" ? draft.membersExcelUrl?.trim() || null : null;
-  const membersExcelName = draft.orderType === "شراء" ? draft.membersExcelName?.trim() || null : null;
   if (draft.orderType === "شراء") {
-    if (membersExcelUrl) {
-      if (!membersExcelUrl.startsWith("https://") || !membersExcelName) {
-        throw new Error("ملف Excel المرفق غير صالح. أعد رفع الملف.");
-      }
-    } else if (members.length !== quantity) {
-      throw new Error("أدخل اسمًا لكل فرد أو أرفق ملف Excel يحتوي على أسماء المجموعة.");
-    }
+    if (members.length !== quantity) throw new Error("أدخل اسمًا لكل فرد.");
     if (members.some((member) => member.length > 120)) {
       throw new Error("أحد أسماء الأفراد أطول من المسموح.");
     }

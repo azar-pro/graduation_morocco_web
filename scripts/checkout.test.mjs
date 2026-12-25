@@ -35,6 +35,15 @@ try{
   const product=db.doc("products/test-sku");
   await product.set({nameAr:"تجربة",productType:"fullOutfit",active:true,stockQuantity:1,rentalCapacity:5,
     catalogSizes:["M"],catalogColors:["بيج"],purchaseSatin:150,purchaseMoubara:180,rentalSatin:60,rentalMoubara:75});
+  const shop=db.doc("settings/shop");
+  assert.equal((await submit()).status,400);
+  assert.equal((await submit({orderType:"كراء"},randomUUID(),true)).status,400);
+  await shop.set({acceptingOrders:true,purchaseEnabled:true,rentalEnabled:true,maintenanceMode:true,
+    cashAtStoreEnabled:true,bankTransferEnabled:true,depositPaymentEnabled:true,fullPaymentEnabled:true,
+    rentalSecurityDepositSatin:250,rentalSecurityDepositMoubara:300,depositPercentage:50,paymentDeadlineHours:48});
+  assert.equal((await submit()).status,400);
+  assert.equal((await submit({orderType:"كراء"},randomUUID(),true)).status,400);
+  await shop.update({maintenanceMode:false});
   const keys=[randomUUID(),randomUUID()];
   const pair=await Promise.all(keys.map(key=>submit({},key)));
   assert.deepEqual(pair.map(r=>r.status).sort(),[201,400]);
@@ -45,7 +54,7 @@ try{
   assert.equal(replay.data.orderNumber,pair[i].data.orderNumber);
   assert.equal((await product.get()).get("stockQuantity"),0);
   assert.equal((await db.collection("orders").get()).size,1);
-  if(process.env.PLAYWRIGHT_CORE) await (await import("./browser.mjs")).browserCheck(replay.data.orderNumber);
+  if(process.env.PLAYWRIGHT_CORE) await (await import("./browser.mjs")).browserCheck(replay.data.orderNumber,db);
   const rent={orderType:"كراء"};
   const race=await Promise.all([submit(rent,randomUUID(),true),submit(rent,randomUUID(),true)]);
   assert.deepEqual(race.map(r=>r.status).sort(),[201,400]);
