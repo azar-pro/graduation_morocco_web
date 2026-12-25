@@ -50,12 +50,17 @@ try{
   assert.deepEqual(race.map(r=>r.status).sort(),[201,400]);
   assert.equal((await submit(rent)).status,400);
   assert.equal((await submit({...rent,deliveryDate:date(7)})).status,201);
+  assert.equal((await submit({...rent,deliveryDate:date(9),paymentMethod:"bank_transfer",bankTransferPlan:""})).status,201);
   await product.update({stockQuantity:5});
+  assert.equal((await submit({expectedTotal:1})).status,400);
   assert.equal((await submit({size:"XL"})).status,400);
   assert.equal((await submit({deliveryMethod:"homeDelivery",address:"Test street"})).status,400);
   await db.doc("delivery_settings/fes").set({price:23,active:true});
   assert.equal((await submit({deliveryMethod:"homeDelivery",address:"Test street",paymentMethod:"bank_transfer",bankTransferPlan:"deposit"})).data.quote.total,173);
-  await product.update({availabilityStatus:"archived"});
+  await product.update({stockQuantity:5});
+  assert.equal((await submit({},randomUUID(),true)).status,201);
+  assert.equal((await product.get()).get("stockQuantity"),0);
+  await product.update({availabilityStatus:"archived",stockQuantity:4});
   assert.equal((await submit()).status,400);
   console.log("Checkout integration passed");
 }finally{server.kill();await deleteApp(app);}

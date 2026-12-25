@@ -3,8 +3,8 @@ import { CatalogPicker } from "@/components/CatalogPicker";
 
 import Image from "next/image";
 
-import { loadProducts, loadDeliveryCities } from "@/lib/public-data";
-import type { PublicProduct } from "@/lib/order-types";
+import { loadProducts, loadDeliveryCities,loadShopSettings,loadOrderRules,DEFAULT_RULES } from "@/lib/public-data";
+import type { PublicProduct,DeliveryCity,ShopSettings } from "@/lib/order-types";
 import { matches } from "@/lib/catalog";
 import { useEffect, FormEvent, useMemo, useRef, useState } from "react";
 import { DateTime } from "luxon";
@@ -46,16 +46,27 @@ export default function GroupOrderClient() {
   const [expandedPrinting, setExpandedPrinting] = useState<"rightShawl" | "leftShawl" | "backShawl" | "cap" | null>(null);
 
   const [products,setProducts]=useState<PublicProduct[]>([]);
-  const [cities,setCities]=useState<string[]>([]);
+  const [cities,setCities]=useState<DeliveryCity[]>([]);
+  const [shop,setShop]=useState<ShopSettings>();
+  const [rules,setRules]=useState(DEFAULT_RULES);
   useEffect(()=>{
-    Promise.all([loadProducts(),loadDeliveryCities()]).then(([items,places])=>{
-      setProducts(items);setCities(places.map(c=>c.name));
+    Promise.all([loadProducts(),loadDeliveryCities(),loadShopSettings(),loadOrderRules()]).then(([items,places,settings,policy])=>{
+      setProducts(items);setCities(places);setShop(settings);setRules(policy);
     }).catch(()=>setMessage("تعذر تحميل المنتجات والتوصيل."));
   },[]);
   const selected=products.find(p=>matches(p,draft,draft.quantity));
+  const sale=draft.orderType==="شراء";
+  const satin=draft.fabric==="ساتان";
+  const allowed=shop?.acceptingOrders&&!shop.maintenanceMode&&(sale?shop.purchaseEnabled:shop.rentalEnabled);
+  const delivery=draft.deliveryMethod==="pickup"?0:cities.find(c=>c.name===draft.city)?.price;
+  const printing=(draft.rightShawl.enabled||draft.leftShawl.enabled||draft.backShawl.enabled?40:0)+(draft.cap.enabled?40:0);
+  const unit=selected?(sale?(satin?selected.purchaseSatin:selected.purchaseMoubara)+printing:
+    satin?selected.rentalSatin:selected.rentalMoubara):0;
+  const subtotal=unit*draft.quantity;
+  const guarantee=!sale&&shop?(satin?shop.rentalSecurityDepositSatin:shop.rentalSecurityDepositMoubara)*draft.quantity:0;
   const minDate = useMemo(
-    () => DateTime.now().setZone("Africa/Casablanca").plus({ days: 2 }).toFormat("yyyy-MM-dd"),
-    [],
+    () => DateTime.now().setZone("Africa/Casablanca").plus(sale?{days:rules.purchasePreparationDays}:{hours:rules.rentalAdvanceHours}).toFormat("yyyy-MM-dd"),
+    [rules,sale],
   );
 
   function changeQuantity(value: number) {
@@ -92,7 +103,7 @@ export default function GroupOrderClient() {
     setSubmitting(true);
     setMessage("");
     try {
-      const requestDraft = { ...draft, membersExcelUrl: excelFile?.url ?? null, membersExcelName: excelFile?.name ?? null };
+      const requestDraft = { ...draft, expectedTotal:subtotal+(delivery??0),expectedDeposit:guarantee, membersExcelUrl: excelFile?.url ?? null, membersExcelName: excelFile?.name ?? null };
       const fingerprint = JSON.stringify(requestDraft);
       if (!submissionRef.current || submissionRef.current.fingerprint !== fingerprint) {
         submissionRef.current = { fingerprint, key: crypto.randomUUID() };
@@ -387,12 +398,12 @@ export default function GroupOrderClient() {
           <label>
             المدينة
             <select
-              required value={draft.deliveryMethod==="pickup"||cities.some(c=>c===draft.city)?draft.city:""}
+              required value={draft.deliveryMethod==="pickup"||cities.some(c=>c.name===draft.city)?draft.city:""}
               disabled={draft.deliveryMethod === "pickup"}
               onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value }))}
             >
               {draft.deliveryMethod==="pickup"?<option value="Fes">Fes</option>:<option value="" disabled>اختاري مدينة</option>}
-              {draft.deliveryMethod!=="pickup" && cities.map((city) => <option key={city} value={city}>{city}</option>)}
+              {draft.deliveryMethod!=="pickup" && cities.map((city) => <option key={city.id} value={city.name}>{city.name}</option>)}
             </select>
           </label>
 
@@ -457,7 +468,15 @@ export default function GroupOrderClient() {
         />
       </section>
 
-      <button className="submitOrder" type="submit" disabled={submitting || uploading || !selected}>
+      {shop&&!allowed&&<p role="alert">استقبال هذا النوع من الطلبات متوقف حالياً.</p>}
+      {selected&&delivery!==undefined&&<section className="formSection" aria-live="polite">
+        <h2>ملخص الطلب الجماعي</h2>
+        <p>{selected.nameAr} · {draft.quantity} × {unit} درهم</p>
+        <p>التوصيل {delivery} درهم</p>
+        <p>الإجمالي {subtotal+delivery} درهم</p>
+        {!sale&&<p>ضمان الكراء {guarantee} درهم. المطلوب عند الاستلام مع التوصيل {guarantee+delivery} درهم، ويُخصم الكراء من الضمان.</p>}
+      </section>}
+      <button className="submitOrder" type="submit" disabled={submitting || uploading || !selected || !allowed || delivery===undefined}>
         {submitting ? "جاري إرسال الطلب…" : "إرسال الطلب الجماعي"}
       </button>
       <p className="privacyNote">لا يحتاج أي فرد من المجموعة إلى إنشاء حساب.</p>

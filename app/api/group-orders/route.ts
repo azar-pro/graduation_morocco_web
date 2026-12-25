@@ -158,6 +158,9 @@ export async function POST(request: Request) {
         throw new Error("المبلغ المطلوب عند الاستلام خارج النطاق المسموح.");
       }
 
+      if ((draft.expectedTotal!==undefined && draft.expectedTotal!==totalPriceEstimate) ||
+          (draft.expectedDeposit!==undefined && draft.expectedDeposit!==rentalSecurityDepositAmount))
+        throw new Error("تغير السعر أو الضمان. حدّثي الصفحة وراجعي المبلغ قبل تأكيد الطلب.");
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const bytes = crypto.getRandomValues(new Uint8Array(8));
       const suffix = Array.from(bytes, (value) => chars[value % chars.length]).join("");

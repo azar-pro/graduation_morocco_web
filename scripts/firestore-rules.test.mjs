@@ -14,6 +14,9 @@ const env = await initializeTestEnvironment({
 
 try {
   const publicDb = env.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(publicDb,"rental_inventory","sample")));
+  await assertFails(setDoc(doc(publicDb,"rental_inventory","sample"),{slots:{}}));
+  await assertFails(setDoc(doc(publicDb,"products","sample"),{stockQuantity:8}));
   const orderNumber = "GM-2026-000018";
   const groupNumber = "GRP-2026-ABCDEFG2";
 

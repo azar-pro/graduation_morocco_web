@@ -13,6 +13,7 @@ import {
   serverTimestamp,
   runTransaction,
   Timestamp,
+  type Transaction,
 } from "firebase/firestore";
 import { prices,type CatalogFields } from "./catalog";
 import { auth, db } from "@/lib/firebase";
@@ -58,6 +59,8 @@ async function changeStatus(collectionName:string,id:string,status:string){
     if(order.inventoryVersion===1){
       if(["cancelled","completed"].includes(order.status)) throw new Error("الطلب مغلق.");
       if(status==="cancelled"){
+        if(order.rentalReturnStatus==="returned"||order.rentalDepositStatus==="collected"||Number(order.amountPaid)>0)
+          throw new Error("راجعي المبالغ المستلمة والإرجاع قبل الإلغاء.");
         const sale=order.orderType==="شراء";
         const target=doc(db,sale?"products":"rental_inventory",order.catalogProductId);
         const record=(await tx.get(target)).data();
@@ -88,6 +91,7 @@ export async function confirmGroupRentalDepositReceived(groupOrderNumber: string
     const snap = await transaction.get(ref);
     if (!snap.exists()) throw new Error("الطلب الجماعي غير موجود.");
     const order = snap.data();
+    if(order.status==="cancelled")throw new Error("الطلب ملغى.");
     if (order.orderType !== "كراء") throw new Error("هذا الطلب ليس طلب كراء.");
     if (order.rentalDepositStatus === "collected") throw new Error("تم تسجيل استلام الضمان مسبقًا.");
     const deposit = Number(order.rentalSecurityDepositAmount ?? 0);
@@ -105,6 +109,16 @@ export async function confirmGroupRentalDepositReceived(groupOrderNumber: string
   });
 }
 
+async function releaseRental(tx:Transaction,order:Record<string,unknown>,id:string){
+  if(order.inventoryVersion!==1)return;
+  const ref=doc(db,"rental_inventory",String(order.catalogProductId));
+  const slots={...(await tx.get(ref)).data()?.slots};
+  if(Object.hasOwn(slots,id)){
+    delete slots[id];
+    tx.update(ref,{slots,updatedAt:serverTimestamp()});
+  }
+}
+
 export async function settleGroupRentalReturn(args: { groupOrderNumber: string; damageDeduction: number }) {
   const damage = Number(args.damageDeduction);
   if (!Number.isSafeInteger(damage) || damage < 0) throw new Error("قيمة خصم الضرر يجب أن تكون عددًا صحيحًا موجبًا أو صفرًا.");
@@ -113,6 +127,7 @@ export async function settleGroupRentalReturn(args: { groupOrderNumber: string; 
     const snap = await transaction.get(ref);
     if (!snap.exists()) throw new Error("الطلب الجماعي غير موجود.");
     const order = snap.data();
+    if(order.status==="cancelled")throw new Error("الطلب ملغى.");
     if (order.orderType !== "كراء") throw new Error("هذا الطلب ليس طلب كراء.");
     if (order.rentalDepositStatus !== "collected") throw new Error("سجّل استلام الضمان أولًا.");
     if (order.rentalReturnStatus === "returned") throw new Error("تمت تسوية إرجاع هذه المجموعة مسبقًا.");
@@ -127,6 +142,7 @@ export async function settleGroupRentalReturn(args: { groupOrderNumber: string; 
     }
     const refund = Math.max(0, deposit - deductions);
     const additionalDue = Math.max(0, deductions - deposit);
+    await releaseRental(transaction,order,ref.id);
     transaction.update(ref, {
       rentalReturnStatus: "returned",
       rentalReturnedAt: serverTimestamp(),
@@ -151,6 +167,7 @@ export async function confirmRentalDepositReceived(orderNumber: string) {
     const snap = await transaction.get(ref);
     if (!snap.exists()) throw new Error("الطلب غير موجود.");
     const order = snap.data();
+    if(order.status==="cancelled")throw new Error("الطلب ملغى.");
     if (order.orderType !== "كراء") throw new Error("هذا الطلب ليس طلب كراء.");
     if (order.rentalDepositStatus === "collected") throw new Error("تم تسجيل استلام الضمان مسبقًا.");
     const deposit = Number(order.rentalSecurityDepositAmount ?? 0);
@@ -176,6 +193,7 @@ export async function settleRentalReturn(args: { orderNumber: string; damageDedu
     const snap = await transaction.get(ref);
     if (!snap.exists()) throw new Error("الطلب غير موجود.");
     const order = snap.data();
+    if(order.status==="cancelled")throw new Error("الطلب ملغى.");
     if (order.orderType !== "كراء") throw new Error("هذا الطلب ليس طلب كراء.");
     if (order.rentalDepositStatus !== "collected") throw new Error("سجّل استلام الضمان أولًا.");
     if (order.rentalReturnStatus === "returned") throw new Error("تمت تسوية إرجاع هذه البدلة مسبقًا.");
@@ -195,6 +213,7 @@ export async function settleRentalReturn(args: { orderNumber: string; damageDedu
     const refund = Math.max(0, deposit - deductions);
     const additionalDue = Math.max(0, deductions - deposit);
 
+    await releaseRental(transaction,order,ref.id);
     transaction.update(ref, {
       rentalReturnStatus: "returned",
       rentalReturnedAt: serverTimestamp(),
@@ -229,6 +248,7 @@ export async function updateOrderPayment(args: {
     const snap = await transaction.get(ref);
     if (!snap.exists()) throw new Error("الطلب غير موجود.");
     const order = snap.data();
+    if(order.status==="cancelled")throw new Error("الطلب ملغى.");
     if (order.orderType === "كراء") throw new Error("لا يمكن تعديل دفعات طلب الكراء من هذه الشاشة.");
     const total = Number(order.totalPrice);
     if (!Number.isSafeInteger(total) || total < 0) {

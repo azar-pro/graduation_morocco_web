@@ -86,6 +86,7 @@ function validateAndBuild(draft: OrderDraft, products: PublicProduct[], cities: 
   if (!shawlColor || shawlColor.length > 80) throw new Error("اختر لون الوشاح.");
   if (draft.productType !== "shawlOnly" && !["ذكر", "أنثى"].includes(draft.gender)) throw new Error("اختر الجنس بشكل صحيح.");
   if (String(draft.notes ?? "").length > 1000 || String(draft.deliveryNotes ?? "").length > 1000) throw new Error("الملاحظات أطول من المسموح.");
+  if(draft.deliveryMethod==="pickup" && cityName!=="Fes") throw new Error("الاستلام من فاس فقط.");
   if (!cityName || cityName.length > 80) throw new Error("اختر المدينة.");
   if (draft.deliveryMethod !== "pickup" && draft.deliveryMethod !== "homeDelivery") throw new Error("طريقة التوصيل غير صالحة.");
   if (draft.deliveryMethod === "homeDelivery" && (address.length < 3 || address.length > 500)) throw new Error("أدخل عنوان التوصيل.");
@@ -212,6 +213,9 @@ export async function POST(request: Request) {
       const rules = readRules(rulesSnap.exists ? rulesSnap.data() ?? {} : {});
       const order = validateAndBuild(draft, products, cities, shop, rules);
 
+      if ((draft.expectedTotal!==undefined && draft.expectedTotal!==order.total) ||
+          (draft.expectedDeposit!==undefined && draft.expectedDeposit!==order.rentalSecurityDeposit))
+        throw new Error("تغير السعر أو الضمان. حدّثي الصفحة وراجعي المبلغ قبل تأكيد الطلب.");
       const year = DateTime.now().setZone(TZ).year;
       const counterRef = db.doc(`order_number_counters/${year}`);
       const counterSnap = await transaction.get(counterRef);

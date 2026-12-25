@@ -72,6 +72,8 @@ export default function OrderClient() {
         setProducts(p);
         setCities(c);
         setShop(s);
+        setDraft(d=>({...d,paymentMethod:s.bankTransferEnabled?"bank_transfer":s.cashTransferAgencyEnabled?"cash_transfer_agency":"cash_at_store",
+          bankTransferPlan:s.depositPaymentEnabled?"deposit":s.fullPaymentEnabled?"full":""}));
         setRules(r);
       })
       .catch(() => setMessage("تعذر تحميل إعدادات الطلب الحالية."))
@@ -91,7 +93,7 @@ export default function OrderClient() {
     const min = draft.orderType === "شراء"
       ? now.plus({ days: rules.purchasePreparationDays })
       : now.plus({ hours: rules.rentalAdvanceHours });
-    return min.plus({ days: 1 }).toFormat("yyyy-MM-dd");
+    return min.toFormat("yyyy-MM-dd");
   }, [draft.orderType, rules]);
 
   function patch<K extends keyof OrderDraft>(key: K, value: OrderDraft[K]) {
@@ -177,7 +179,9 @@ export default function OrderClient() {
             <button type="button" key={value}
               className={draft.orderType === value ? "choice active" : "choice"}
               onClick={() => {
+                if(draft.orderType===value)return;
                 patch("orderType", value);
+                patch("bankTransferPlan",value==="كراء"?"":shop.depositPaymentEnabled?"deposit":shop.fullPaymentEnabled?"full":"");
                 patch("catalogProductId","");
                 if (value === "كراء") {
                   setDraft((d) => ({
@@ -381,14 +385,17 @@ export default function OrderClient() {
         <StepHeading number={draft.orderType === "شراء" ? 6 : 5}>الدفع</StepHeading>
         <div className="fieldGrid">
           <label>طريقة الدفع
-            <select value={draft.paymentMethod} onChange={(e) => {
+            <select required value={draft.paymentMethod==="cash_at_store"&&draft.deliveryMethod!=="pickup"?"":draft.paymentMethod} onChange={(e) => {
               const value = e.target.value as OrderDraft["paymentMethod"];
               patch("paymentMethod", value);
+              if(value!=="cash_at_store"&&draft.orderType==="شراء"&&!draft.bankTransferPlan)
+                patch("bankTransferPlan",shop.depositPaymentEnabled?"deposit":shop.fullPaymentEnabled?"full":"");
               if (value === "cash_at_store") {
                 patch("bankTransferPlan", "");
                 patch("paymentProvider", "");
               }
             }}>
+              <option value="" disabled>اختاري طريقة الدفع</option>
               {shop.bankTransferEnabled && <option value="bank_transfer">تحويل بنكي</option>}
               {shop.cashTransferAgencyEnabled && <option value="cash_transfer_agency">تحويل عبر وكالة</option>}
               {shop.cashAtStoreEnabled && draft.deliveryMethod === "pickup" && <option value="cash_at_store">نقدًا عند الاستلام</option>}

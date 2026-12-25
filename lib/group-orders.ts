@@ -22,6 +22,7 @@ export type GroupOrderDraft = {
   members: string[];
   membersExcelUrl?: string | null;
   membersExcelName?: string | null;
+  expectedTotal?:number; expectedDeposit?:number;
   catalogProductId?: string;
   size?: string;
   productType: "fullOutfit" | "shawlAndCap";
@@ -74,10 +75,6 @@ export async function submitGroupOrder(draft: GroupOrderDraft, idempotencyKey: s
     { zone: TZ },
   );
   if (!scheduled.isValid) throw new Error("موعد الطلب غير صالح.");
-  if (scheduled < DateTime.now().setZone(TZ).plus({ hours: 24 })) {
-    throw new Error("الطلب الجماعي يحتاج حجزًا قبل 24 ساعة على الأقل.");
-  }
-
   const members = draft.members.map((x) => x.trim()).filter(Boolean);
   const membersExcelUrl = draft.orderType === "شراء" ? draft.membersExcelUrl?.trim() || null : null;
   const membersExcelName = draft.orderType === "شراء" ? draft.membersExcelName?.trim() || null : null;

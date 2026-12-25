@@ -23,6 +23,7 @@ export type PrintingOption = {
 
 export type OrderDraft = {
   orderType: OrderType;
+  expectedTotal?:number; expectedDeposit?:number;
   catalogProductId?: string;
   size?: string;
   productType: ProductType;
@@ -254,7 +255,7 @@ export async function submitOrder(args: {
   const response = await fetch("/api/orders", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": args.idempotencyKey },
-    body: JSON.stringify({ draft: args.draft }),
+    body: JSON.stringify({ draft: {...args.draft,expectedTotal:quote.total,expectedDeposit:quote.rentalSecurityDeposit} }),
   });
   const payload = await response.json().catch(() => ({})) as {
     orderNumber?: string;
