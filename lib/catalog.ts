@@ -50,3 +50,13 @@ export function reserve(existing:Record<string,Slot>,key:string,start:number,qua
   }
   return {...slots,[key]:{start,end,quantity}};
 }
+
+export function deliveryCities(docs:{id:string;data:()=>Record<string,unknown>}[]){
+  return docs.flatMap(doc=>{
+    const d=doc.data();
+    const name=doc.id==="fes"?"Fes":String(d.name??"").trim();
+    if((doc.id!=="fes" && (d.type!=="city"||name==="Fes")) || !name ||
+      (d.active!==undefined&&d.active!==true) || typeof d.price!=="number" || !Number.isSafeInteger(d.price)||d.price<0)return [];
+    return [{id:doc.id,name,price:d.price,active:true}];
+  });
+}

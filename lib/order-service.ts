@@ -88,15 +88,10 @@ export function quoteOrder(
   let deliveryDocumentId = "";
 
   if (order.deliveryMethod === "homeDelivery") {
-    if (order.city === "Fes") {
-      deliveryFee = 20;
-      deliveryDocumentId = "fes";
-    } else {
       const city = cities.find((x) => x.name === order.city && x.active);
       if (!city) throw new Error("مدينة التوصيل المحددة غير متاحة حاليًا.");
       deliveryFee = city.price;
       deliveryDocumentId = city.id;
-    }
   }
 
   const rentalSecurityDeposit = order.orderType === "كراء"

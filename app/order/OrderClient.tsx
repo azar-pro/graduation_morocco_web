@@ -342,8 +342,9 @@ export default function OrderClient() {
         </div>
         <div className="fieldGrid">
           <label>المدينة
-            <select value={draft.city} disabled={draft.deliveryMethod === "pickup"} onChange={(e) => patch("city", e.target.value)}>
-              {cities.filter((c) => c.active).map((city) => <option key={city.name} value={city.name}>{city.name}</option>)}
+            <select required value={draft.deliveryMethod==="pickup"||cities.some(c=>c.name===draft.city)?draft.city:""} disabled={draft.deliveryMethod === "pickup"} onChange={(e) => patch("city", e.target.value)}>
+              {draft.deliveryMethod==="pickup"?<option value="Fes">Fes</option>:<option value="" disabled>اختاري مدينة</option>}
+              {draft.deliveryMethod!=="pickup" && cities.filter((c) => c.active).map((city) => <option key={city.name} value={city.name}>{city.name}</option>)}
             </select>
           </label>
           {draft.deliveryMethod === "homeDelivery" && (

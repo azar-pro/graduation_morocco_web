@@ -387,11 +387,12 @@ export default function GroupOrderClient() {
           <label>
             المدينة
             <select
-              value={draft.city}
+              required value={draft.deliveryMethod==="pickup"||cities.some(c=>c===draft.city)?draft.city:""}
               disabled={draft.deliveryMethod === "pickup"}
               onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value }))}
             >
-              {cities.map((city) => <option key={city} value={city}>{city}</option>)}
+              {draft.deliveryMethod==="pickup"?<option value="Fes">Fes</option>:<option value="" disabled>اختاري مدينة</option>}
+              {draft.deliveryMethod!=="pickup" && cities.map((city) => <option key={city} value={city}>{city}</option>)}
             </select>
           </label>
 

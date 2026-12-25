@@ -1,3 +1,4 @@
+import {deliveryCities} from "@/lib/catalog";
 import { allocate } from "@/lib/inventory";
 import { NextResponse } from "next/server";
 import { DateTime } from "luxon";
@@ -109,21 +110,9 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(baseUnitPrice) || baseUnitPrice < 0) throw new Error("سعر المنتج غير مضبوط.");
       const unitPriceApplied = baseUnitPrice + (isPurchase
         ? (rightShawl.enabled || leftShawl.enabled || backShawl.enabled ? 40 : 0) + (cap.enabled ? 40 : 0) : 0);
-      const defaults = [
-        ["Fes", "fes", 20], ["Meknes", "city_meknes", 50], ["Sefrou", "city_sefrou", 50],
-        ["Ifrane", "city_ifrane", 50], ["El Hajeb", "city_el_hajeb", 50], ["Taza", "city_taza", 50],
-        ["Rabat", "city_rabat", 60], ["Casablanca", "city_casablanca", 60], ["Marrakech", "city_marrakech", 60],
-        ["Tangier", "city_tangier", 60], ["Agadir", "city_agadir", 60], ["Oujda", "city_oujda", 60],
-        ["Tetouan", "city_tetouan", 60], ["Nador", "city_nador", 60],
-      ];
-      const cityMap = new Map(defaults.map(([name, id, price]) => [String(name), { id: String(id), name: String(name), price: Number(price) }]));
-      citiesSnap.docs.forEach((doc) => {
-        const item = doc.data();
-        if (item.type === "city" && item.active !== false && typeof item.name === "string" && item.name.trim() && item.name.trim() !== "Fes") {
-          cityMap.set(item.name.trim(), { id: doc.id, name: item.name.trim(), price: Number(item.price) });
-        }
-      });
-      const selectedCity = cityMap.get(city);
+      const selectedCity = draft.deliveryMethod==="pickup" && city==="Fes"
+        ? {id:"",price:0} : deliveryCities(citiesSnap.docs).find(item=>item.name===city);
+      if (draft.deliveryMethod==="pickup" && city!=="Fes") throw new Error("الاستلام من فاس فقط.");
       if (!selectedCity || !Number.isSafeInteger(selectedCity.price) || selectedCity.price < 0) throw new Error("مدينة التوصيل المحددة غير متاحة حاليًا.");
       const deliveryFeeApplied = draft.deliveryMethod === "pickup" ? 0 : selectedCity.price;
       const deliveryPricingDocumentId = draft.deliveryMethod === "pickup" ? "" : selectedCity.id;
@@ -143,7 +132,7 @@ export async function POST(request: Request) {
           ? `الشراء الجماعي يحتاج ${purchasePreparationDaysApplied} يوم/أيام على الأقل للتحضير.`
           : `الكراء الجماعي يحتاج حجزًا مسبقًا بـ${rentalAdvanceHoursApplied} ساعة على الأقل.`);
       }
-  
+
       const shopSnap = await transaction.get(db.doc("settings/shop"));
       const shop = shopSnap.exists ? shopSnap.data() ?? {} : {};
       if (shop.acceptingOrders === false || shop.maintenanceMode === true ||
@@ -168,7 +157,7 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(amountDueNowEstimate)) {
         throw new Error("المبلغ المطلوب عند الاستلام خارج النطاق المسموح.");
       }
-  
+
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const bytes = crypto.getRandomValues(new Uint8Array(8));
       const suffix = Array.from(bytes, (value) => chars[value % chars.length]).join("");

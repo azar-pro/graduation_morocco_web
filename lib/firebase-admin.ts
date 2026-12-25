@@ -33,6 +33,9 @@ function getAdminApp() {
   const existing = getApps()[0];
   if (existing) return existing;
 
+  if(process.env.FIRESTORE_EMULATOR_HOST==="127.0.0.1:8080" && process.env.GCLOUD_PROJECT==="demo-graduation-morocco"){
+    return initializeApp({projectId:"demo-graduation-morocco"});
+  }
   const serviceAccount = getServiceAccount();
   const data = serviceAccount as unknown as { project_id: string };
   return initializeApp({

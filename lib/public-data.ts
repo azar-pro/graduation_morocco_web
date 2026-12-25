@@ -6,7 +6,7 @@ import {
   getDocFromServer,
   getDocsFromServer,
 } from "firebase/firestore";
-import { visible,prices } from "./catalog";
+import { visible,prices,deliveryCities } from "./catalog";
 import { db } from "@/lib/firebase";
 import type {
   DeliveryCity,
@@ -38,22 +38,7 @@ export const DEFAULT_RULES: OrderRules = {
   urgentMinimumHours: 12,
 };
 
-export const DEFAULT_CITIES: DeliveryCity[] = [
-  { id: "fes", name: "Fes", price: 20, active: true },
-  { id: "city_meknes", name: "Meknes", price: 50, active: true },
-  { id: "city_sefrou", name: "Sefrou", price: 50, active: true },
-  { id: "city_ifrane", name: "Ifrane", price: 50, active: true },
-  { id: "city_el_hajeb", name: "El Hajeb", price: 50, active: true },
-  { id: "city_taza", name: "Taza", price: 50, active: true },
-  { id: "city_rabat", name: "Rabat", price: 60, active: true },
-  { id: "city_casablanca", name: "Casablanca", price: 60, active: true },
-  { id: "city_marrakech", name: "Marrakech", price: 60, active: true },
-  { id: "city_tangier", name: "Tangier", price: 60, active: true },
-  { id: "city_agadir", name: "Agadir", price: 60, active: true },
-  { id: "city_oujda", name: "Oujda", price: 60, active: true },
-  { id: "city_tetouan", name: "Tetouan", price: 60, active: true },
-  { id: "city_nador", name: "Nador", price: 60, active: true },
-];
+export const DEFAULT_CITIES: DeliveryCity[] = [];
 
 const bool = (value: unknown, fallback: boolean) =>
   typeof value === "boolean" ? value : fallback;
@@ -107,23 +92,5 @@ export async function loadProducts(): Promise<PublicProduct[]> {
 }
 
 export async function loadDeliveryCities(): Promise<DeliveryCity[]> {
-  try {
-    const snap = await getDocsFromServer(collection(db, "delivery_settings"));
-    const dynamic = snap.docs
-      .map((x) => ({ id: x.id, ...x.data() } as Record<string, unknown>))
-      .filter((x) => x.type === "city" && x.active !== false)
-      .map((x) => ({
-        id: String(x.id),
-        name: String(x.name ?? "").trim(),
-        price: integer(x.price, 60),
-        active: true,
-      }))
-      .filter((x) => x.name && x.name !== "Fes");
-
-    const byName = new Map(DEFAULT_CITIES.map((x) => [x.name, x]));
-    for (const city of dynamic) byName.set(city.name, city);
-    return [...byName.values()];
-  } catch {
-    return DEFAULT_CITIES;
-  }
+  return deliveryCities((await getDocsFromServer(collection(db,"delivery_settings"))).docs);
 }
