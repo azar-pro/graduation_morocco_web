@@ -23,17 +23,14 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
 
-      - name: Dependency security audit
-        run: |
-          npm audit --json > npm-audit.json || true
-          node -e 'const a=require("./npm-audit.json"); console.log(JSON.stringify({metadata:a.metadata?.vulnerabilities, advisories:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==="string"?x:{name:x.name,title:x.title,url:x.url,range:x.range})}))},null,2)); if ((a.metadata?.vulnerabilities?.high ?? 0) > 0 || (a.metadata?.vulnerabilities?.critical ?? 0) > 0) process.exit(1)'
-
       - name: Setup Java for Firebase Emulator
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
 
+      - name: Catalog and interval tests
+        run: node scripts/catalog.test.mjs
       - name: Firestore rules tests
         run: npm run test:rules
 
@@ -45,3 +42,31 @@ jobs:
 
       - name: Build
         run: npm run build
+      - name: Install isolated Chrome test driver
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --ignore-scripts playwright-core@1.56.1
+          echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/browser/node_modules/playwright-core" >> "$GITHUB_ENV"
+      - name: Checkout concurrency against demo Firestore
+        run: npx firebase emulators:exec --only firestore,auth --project demo-graduation-morocco "node scripts/checkout.test.mjs"
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+
+      - name: Dependency security audit
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e 'const a=require("./npm-audit.json"); console.log(JSON.stringify({metadata:a.metadata?.vulnerabilities, advisories:Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable,via:v.via.map(x=>typeof x==="string"?x:{name:x.name,title:x.title,url:x.url,range:x.range})}))},null,2)); if ((a.metadata?.vulnerabilities?.high ?? 0) > 0 || (a.metadata?.vulnerabilities?.critical ?? 0) > 0) process.exit(1)'
+

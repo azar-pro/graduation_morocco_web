@@ -14,6 +14,9 @@ const env = await initializeTestEnvironment({
 
 try {
   const publicDb = env.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(publicDb,"rental_inventory","sample")));
+  await assertFails(setDoc(doc(publicDb,"rental_inventory","sample"),{slots:{}}));
+  await assertFails(setDoc(doc(publicDb,"products","sample"),{stockQuantity:8}));
   const orderNumber = "GM-2026-000018";
   const groupNumber = "GRP-2026-ABCDEFG2";
 
@@ -54,9 +57,9 @@ try {
     quantity: 5,
   }));
 
-  console.log("[rules-test] public tracking lookup remains available by order number");
-  await assertSucceeds(getDoc(doc(publicDb, "order_tracking", orderNumber)));
-  await assertSucceeds(getDoc(doc(publicDb, "order_tracking", groupNumber)));
+  console.log("[rules-test] reject direct tracking reads");
+  await assertFails(getDoc(doc(publicDb, "order_tracking", orderNumber)));
+  await assertFails(getDoc(doc(publicDb, "order_tracking", groupNumber)));
   await assertFails(getDoc(doc(publicDb, "order_tracking", "not-an-order-number")));
   await assertFails(getDoc(doc(publicDb, "tracking_phone_lookup", "0612345678")));
   await assertFails(getDocs(collection(publicDb, "group_orders")));

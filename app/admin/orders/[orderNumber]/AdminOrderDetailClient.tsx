@@ -197,7 +197,8 @@ function AdminOrderDetailContent() {
                   </select>
                 </dd></div>
                 <div><dt>النوع</dt><dd>{text(order.orderType)}</dd></div>
-                <div><dt>المنتج</dt><dd>{text(order.catalogProductNameAr ?? order.productType)}</dd></div>
+                <div><dt>المقاس</dt><dd>{String(order.size||"—")}</dd></div>
+                  <div><dt>المنتج</dt><dd>{text(order.catalogProductNameAr ?? order.productType)}</dd></div>
                 <div><dt>القماش</dt><dd>{text(order.fabric)}</dd></div>
                 <div><dt>لون الوشاح</dt><dd>{text(order.shawlColor)}</dd></div>
                 <div><dt>الإجمالي</dt><dd>{money(order.totalPrice)}</dd></div>

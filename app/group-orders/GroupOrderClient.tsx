@@ -1,16 +1,18 @@
 "use client";
+import { CatalogPicker } from "@/components/CatalogPicker";
 
+import { parseRoster } from "@/lib/group-file-upload";
 import Image from "next/image";
 
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { loadProducts, loadDeliveryCities,loadShopSettings,loadOrderRules,DEFAULT_RULES } from "@/lib/public-data";
+import type { PublicProduct,DeliveryCity,ShopSettings } from "@/lib/order-types";
+import { matches } from "@/lib/catalog";
+import { useEffect, FormEvent, useMemo, useRef, useState } from "react";
 import { DateTime } from "luxon";
 import { submitGroupOrder, type GroupOrderDraft, type GroupPrintingOption } from "@/lib/group-orders";
 import { uploadGraduationImage } from "@/lib/image-upload";
-import { uploadGroupExcel } from "@/lib/group-file-upload";
 
 const TIMES = Array.from({ length: 13 }, (_, i) => `${String(i + 9).padStart(2, "0")}:00`);
-const CITIES = ["Fes","Meknes","Sefrou","Ifrane","El Hajeb","Taza","Rabat","Casablanca","Marrakech","Tangier","Agadir","Oujda","Tetouan","Nador"];
-
 const initial: GroupOrderDraft = {
   orderType: "شراء",
   quantity: 5,
@@ -40,12 +42,30 @@ export default function GroupOrderClient() {
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [excelFile, setExcelFile] = useState<{ name: string; url: string } | null>(null);
   const [expandedPrinting, setExpandedPrinting] = useState<"rightShawl" | "leftShawl" | "backShawl" | "cap" | null>(null);
 
+  const [products,setProducts]=useState<PublicProduct[]>([]);
+  const [cities,setCities]=useState<DeliveryCity[]>([]);
+  const [shop,setShop]=useState<ShopSettings>();
+  const [rules,setRules]=useState(DEFAULT_RULES);
+  useEffect(()=>{
+    Promise.all([loadProducts(),loadDeliveryCities(),loadShopSettings(),loadOrderRules()]).then(([items,places,settings,policy])=>{
+      setProducts(items);setCities(places);setShop(settings);setRules(policy);
+    }).catch(()=>setMessage("تعذر تحميل المنتجات والتوصيل."));
+  },[]);
+  const selected=products.find(p=>matches(p,draft,draft.quantity));
+  const sale=draft.orderType==="شراء";
+  const satin=draft.fabric==="ساتان";
+  const allowed=shop?.acceptingOrders&&!shop.maintenanceMode&&(sale?shop.purchaseEnabled:shop.rentalEnabled);
+  const delivery=draft.deliveryMethod==="pickup"?0:cities.find(c=>c.name===draft.city)?.price;
+  const printing=(draft.rightShawl.enabled||draft.leftShawl.enabled||draft.backShawl.enabled?40:0)+(draft.cap.enabled?40:0);
+  const unit=selected?(sale?(satin?selected.purchaseSatin:selected.purchaseMoubara)+printing:
+    satin?selected.rentalSatin:selected.rentalMoubara):0;
+  const subtotal=unit*draft.quantity;
+  const guarantee=!sale&&shop?(satin?shop.rentalSecurityDepositSatin:shop.rentalSecurityDepositMoubara)*draft.quantity:0;
   const minDate = useMemo(
-    () => DateTime.now().setZone("Africa/Casablanca").plus({ days: 2 }).toFormat("yyyy-MM-dd"),
-    [],
+    () => DateTime.now().setZone("Africa/Casablanca").plus(sale?{days:rules.purchasePreparationDays}:{hours:rules.rentalAdvanceHours}).toFormat("yyyy-MM-dd"),
+    [rules,sale],
   );
 
   function changeQuantity(value: number) {
@@ -82,7 +102,7 @@ export default function GroupOrderClient() {
     setSubmitting(true);
     setMessage("");
     try {
-      const requestDraft = { ...draft, membersExcelUrl: excelFile?.url ?? null, membersExcelName: excelFile?.name ?? null };
+      const requestDraft = { ...draft, expectedTotal:subtotal+(delivery??0),expectedDeposit:guarantee, membersExcelUrl: null, membersExcelName: null };
       const fingerprint = JSON.stringify(requestDraft);
       if (!submissionRef.current || submissionRef.current.fingerprint !== fingerprint) {
         submissionRef.current = { fingerprint, key: crypto.randomUUID() };
@@ -121,6 +141,7 @@ export default function GroupOrderClient() {
 
   return (
     <form className="orderForm" onSubmit={submit}>
+      {shop && !allowed && <p role="status">استقبال هذا النوع من الطلبات متوقف مؤقتًا.</p>}
       {message && <p className="formError">{message}</p>}
 
       <section className="formSection">
@@ -130,11 +151,11 @@ export default function GroupOrderClient() {
             <button
               type="button"
               key={type}
-              disabled={uploading}
+              disabled={uploading || !(type==="شراء"?shop?.purchaseEnabled:shop?.rentalEnabled)}
               className={draft.orderType === type ? "choice active" : "choice"}
               onClick={() => setDraft((d) => ({
                 ...d,
-                orderType: type,
+                orderType: type, catalogProductId: "",
                 productType: type === "كراء" ? "fullOutfit" : d.productType,
                 rightShawl: type === "كراء" ? { enabled: false, type: "", text: "", logoPath: null } : d.rightShawl,
                 leftShawl: type === "كراء" ? { enabled: false, type: "", text: "", logoPath: null } : d.leftShawl,
@@ -194,67 +215,30 @@ export default function GroupOrderClient() {
       <section className="formSection">
         <h2>3. المنتج</h2>
         <p className="sectionHint">اختر القماش ولون الوشاح لجميع أفراد المجموعة.</p>
-        {draft.orderType === "شراء" && (
-          <div className="choiceGrid">
-            <button type="button" className={draft.productType === "fullOutfit" ? "choice active" : "choice"}
-              onClick={() => setDraft((d) => ({ ...d, productType: "fullOutfit" }))}>بدلة تخرج كاملة</button>
-            <button type="button" className={draft.productType === "shawlAndCap" ? "choice active" : "choice"}
-              onClick={() => setDraft((d) => ({ ...d, productType: "shawlAndCap" }))}>وشاح وقبعة فقط دون البدلة</button>
-          </div>
-        )}
         <div className="fieldGrid">
-          <label>القماش
-            <select value={draft.fabric} onChange={(e) => setDraft((d) => ({ ...d, fabric: e.target.value as GroupOrderDraft["fabric"] }))}>
-              <option value="ساتان">ساتان</option><option value="موبرة">موبرة</option>
-            </select>
-          </label>
-          <label>لون الوشاح
-            <input value={draft.shawlColor} onChange={(e) => setDraft((d) => ({ ...d, shawlColor: e.target.value }))} maxLength={80} required />
-          </label>
+          <CatalogPicker group products={products} draft={draft} quantity={draft.quantity}
+            onChange={(p,fabric,shawlColor,size)=>setDraft(d=>({...d,catalogProductId:p.id,
+              productType:p.productType as GroupOrderDraft["productType"],fabric:fabric as GroupOrderDraft["fabric"],shawlColor,size}))}/>
         </div>
       </section>
 
       {draft.orderType === "شراء" && (
         <section className="formSection">
           <h2>4. أسماء أفراد المجموعة</h2>
-          <p className="sectionHint">يمكنك كتابة الأسماء يدويًا أو إرفاق ملف Excel يحتوي على اسم كل فرد في سطر مستقل. اختر طريقة واحدة فقط.</p>
-          <div className="referenceBox">
-            <h3>إرفاق ملف Excel (اختياري)</h3>
-            <p>الصيغ المقبولة: .xlsx أو .xls أو .csv — بحد أقصى 10 MB. يجب أن يحتوي الملف على أسماء جميع أفراد المجموعة.</p>
-            {excelFile ? (
-              <div className="groupExcelAttached">
-                <span>✓ تم إرفاق الملف: <strong>{excelFile.name}</strong></span>
-                <button type="button" className="choice" onClick={() => setExcelFile(null)}>إزالة الملف والكتابة يدويًا</button>
-              </div>
-            ) : (
-              <label className={uploading ? "customUpload isDisabled" : "customUpload referenceUpload"}>
-                <input type="file" accept=".xlsx,.xls,.csv" disabled={uploading}
-                  onChange={(e) => {
-                    const input = e.currentTarget;
-                    void (async () => {
-                      const file = input.files?.[0];
-                      if (!file) return;
-                      setUploading(true);
-                      setMessage("");
-                      try {
-                        const url = await uploadGroupExcel(file);
-                        setExcelFile({ name: file.name, url });
-                      } catch (error) {
-                        setMessage(error instanceof Error ? error.message : "تعذر رفع ملف Excel.");
-                      } finally {
-                        setUploading(false);
-                        input.value = "";
-                      }
-                    })();
-                  }} />
-                <span className="uploadIcon">↑</span>
-                <span>{uploading ? "جاري رفع الملف…" : "اختيار ملف Excel"}</span>
-              </label>
-            )}
-          </div>
-          {!excelFile && (
-            <>
-              <p className="sectionHint">أو اكتب أسماء الأفراد هنا، ويجب أن يطابق عددها عدد أفراد الطلب.</p>
+          <p className="sectionHint">اكتب أسماء الأفراد أو الصق عمود الأسماء من Excel، اسماً في كل سطر. لا حاجة لرفع الملف.</p>
+          <label>لصق الأسماء دفعة واحدة
+            <textarea rows={3} placeholder="الصق عمود الأسماء هنا"
+              onPaste={event=>{
+                event.preventDefault();
+                const members=parseRoster(event.clipboardData.getData("text"),draft.quantity);
+                if(!members){
+                  setMessage("الصق عموداً واحداً يطابق عدد أفراد الطلب، دون عنوان أو أسطر فارغة.");
+                  return;
+                }
+                setMessage("");
+                setDraft(d=>({...d,members}));
+              }} value="" onChange={()=>{}} />
+          </label>
               <div className="membersGrid">
                 {draft.members.map((member, index) => (
                   <label key={index}>
@@ -269,8 +253,6 @@ export default function GroupOrderClient() {
                   </label>
                 ))}
               </div>
-            </>
-          )}
         </section>
       )}
 
@@ -390,11 +372,12 @@ export default function GroupOrderClient() {
           <label>
             المدينة
             <select
-              value={draft.city}
+              required value={draft.deliveryMethod==="pickup"||cities.some(c=>c.name===draft.city)?draft.city:""}
               disabled={draft.deliveryMethod === "pickup"}
               onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value }))}
             >
-              {CITIES.map((city) => <option key={city} value={city}>{city}</option>)}
+              {draft.deliveryMethod==="pickup"?<option value="Fes">Fes</option>:<option value="" disabled>اختاري مدينة</option>}
+              {draft.deliveryMethod!=="pickup" && cities.map((city) => <option key={city.id} value={city.name}>{city.name}</option>)}
             </select>
           </label>
 
@@ -459,7 +442,15 @@ export default function GroupOrderClient() {
         />
       </section>
 
-      <button className="submitOrder" type="submit" disabled={submitting || uploading}>
+      {shop&&!allowed&&<p role="alert">استقبال هذا النوع من الطلبات متوقف حالياً.</p>}
+      {selected&&delivery!==undefined&&<section className="formSection" aria-live="polite">
+        <h2>ملخص الطلب الجماعي</h2>
+        <p>{selected.nameAr} · {draft.quantity} × {unit} درهم</p>
+        <p>التوصيل {delivery} درهم</p>
+        <p>الإجمالي {subtotal+delivery} درهم</p>
+        {!sale&&<p>ضمان الكراء {guarantee} درهم. المطلوب عند الاستلام مع التوصيل {guarantee+delivery} درهم، ويُخصم الكراء من الضمان.</p>}
+      </section>}
+      <button className="submitOrder" type="submit" disabled={submitting || uploading || !selected || !allowed || delivery===undefined}>
         {submitting ? "جاري إرسال الطلب…" : "إرسال الطلب الجماعي"}
       </button>
       <p className="privacyNote">لا يحتاج أي فرد من المجموعة إلى إنشاء حساب.</p>

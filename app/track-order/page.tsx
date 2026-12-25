@@ -4,7 +4,7 @@ import SiteHeader from "@/components/SiteHeader";
 
 export const metadata: Metadata = {
   title: "تتبع الطلب",
-  description: "تتبع حالة طلبك لدى Morocco Graduation باستخدام رقم الطلب أو رقم الهاتف.",
+  description: "تتبع حالة طلبك لدى Morocco Graduation باستخدام رقم الطلب ورقم الهاتف.",
   robots: { index: false, follow: false },
 };
 
@@ -17,7 +17,7 @@ export default function TrackOrderPage() {
         <p className="eyebrow">تتبع الطلب</p>
         <h1>اعرف حالة طلبك</h1>
         <p>
-          أدخل رقم الطلب الفردي أو الجماعي لمعرفة آخر تحديث لحالته. لا تحتاج إلى إنشاء حساب.
+          أدخل رقم الطلب الفردي أو الجماعي ورقم الهاتف المسجل فيه لمعرفة آخر تحديث لحالته. لا تحتاج إلى إنشاء حساب.
         </p>
         <TrackingClient />
       </section>

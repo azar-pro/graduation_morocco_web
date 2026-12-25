@@ -1,4 +1,6 @@
 "use client";
+import { available, fabrics } from "@/lib/catalog";
+import { CatalogPicker } from "@/components/CatalogPicker";
 
 import { FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DateTime } from "luxon";
@@ -71,6 +73,21 @@ export default function OrderClient() {
         setProducts(p);
         setCities(c);
         setShop(s);
+        const sku = new URLSearchParams(window.location.search).get("sku");
+        const item = p.find(product => product.id === sku);
+        const sale = item && s.purchaseEnabled && available(item, "شراء", 1);
+        const rental = item && s.rentalEnabled && available(item, "كراء", 1);
+        const picked = sale || rental ? item : undefined;
+        if (sku && !picked) setMessage("المنتج المطلوب غير متوفر حالياً. يمكنك اختيار منتج آخر.");
+        const mode = picked ? (sale ? "شراء" : "كراء") : s.purchaseEnabled ? "شراء" : "كراء";
+        setDraft(d=>({...d, orderType: mode,
+          ...(picked ? {
+            catalogProductId: picked.id, productType: picked.productType,
+            fabric: (picked.catalogFabrics?.[0] ?? fabrics[0]) as OrderDraft["fabric"],
+            size: picked.catalogSizes?.[0] ?? "", shawlColor: picked.catalogColors?.[0] ?? ""
+          } : {}),
+          paymentMethod:s.bankTransferEnabled?"bank_transfer":s.cashTransferAgencyEnabled?"cash_transfer_agency":"cash_at_store",
+          bankTransferPlan:mode==="كراء"?"":s.depositPaymentEnabled?"deposit":s.fullPaymentEnabled?"full":""}));
         setRules(r);
       })
       .catch(() => setMessage("تعذر تحميل إعدادات الطلب الحالية."))
@@ -90,7 +107,7 @@ export default function OrderClient() {
     const min = draft.orderType === "شراء"
       ? now.plus({ days: rules.purchasePreparationDays })
       : now.plus({ hours: rules.rentalAdvanceHours });
-    return min.plus({ days: 1 }).toFormat("yyyy-MM-dd");
+    return min.toFormat("yyyy-MM-dd");
   }, [draft.orderType, rules]);
 
   function patch<K extends keyof OrderDraft>(key: K, value: OrderDraft[K]) {
@@ -166,6 +183,7 @@ export default function OrderClient() {
 
   return (
     <form className="orderForm" onSubmit={onSubmit}>
+      {!loadingData && (!shop.acceptingOrders || shop.maintenanceMode) && <p role="status">استقبال الطلبات متوقف مؤقتًا.</p>}
       {loadingData && <p className="formNotice">جاري تحميل المنتجات والأسعار الحالية…</p>}
       {message && <p className="formError">{message}</p>}
 
@@ -173,10 +191,13 @@ export default function OrderClient() {
         <StepHeading number={1}>نوع الطلب</StepHeading>
         <div className="choiceGrid">
           {(["شراء", "كراء"] as const).map((value) => (
-            <button type="button" key={value}
+            <button type="button" key={value} disabled={value==="شراء"?!shop.purchaseEnabled:!shop.rentalEnabled}
               className={draft.orderType === value ? "choice active" : "choice"}
               onClick={() => {
+                if(draft.orderType===value)return;
                 patch("orderType", value);
+                patch("bankTransferPlan",value==="كراء"?"":shop.depositPaymentEnabled?"deposit":shop.fullPaymentEnabled?"full":"");
+                patch("catalogProductId","");
                 if (value === "كراء") {
                   setDraft((d) => ({
                     ...d,
@@ -196,13 +217,9 @@ export default function OrderClient() {
       <section className="formSection">
         <StepHeading number={2}>المنتج</StepHeading>
         <div className="fieldGrid">
-          <label>المنتج
-            <select value={draft.productType} onChange={(e) => patch("productType", e.target.value as OrderDraft["productType"])}>
-              <option value="fullOutfit">بدلة كاملة</option>
-              <option value="shawlAndCap">وشاح وقبعة</option>
-              <option value="shawlOnly">وشاح فقط</option>
-            </select>
-          </label>
+          <CatalogPicker products={products} draft={draft} quantity={1}
+            onChange={(p,fabric,shawlColor,size)=>setDraft(d=>({...d,catalogProductId:p.id,
+              productType:p.productType,fabric:fabric as OrderDraft["fabric"],shawlColor,size}))}/>
           {draft.productType !== "shawlOnly" && (
             <label>الجنس
               <select value={draft.gender} onChange={(e) => patch("gender", e.target.value as OrderDraft["gender"])}>
@@ -211,15 +228,6 @@ export default function OrderClient() {
               </select>
             </label>
           )}
-          <label>القماش
-            <select value={draft.fabric} onChange={(e) => patch("fabric", e.target.value as OrderDraft["fabric"])}>
-              <option value="ساتان">ساتان</option>
-              <option value="موبرة">موبرة</option>
-            </select>
-          </label>
-          <label>لون الوشاح
-            <input value={draft.shawlColor} onChange={(e) => patch("shawlColor", e.target.value)} maxLength={80} required />
-          </label>
         </div>
       </section>
 
@@ -353,8 +361,9 @@ export default function OrderClient() {
         </div>
         <div className="fieldGrid">
           <label>المدينة
-            <select value={draft.city} disabled={draft.deliveryMethod === "pickup"} onChange={(e) => patch("city", e.target.value)}>
-              {cities.filter((c) => c.active).map((city) => <option key={city.name} value={city.name}>{city.name}</option>)}
+            <select required value={draft.deliveryMethod==="pickup"||cities.some(c=>c.name===draft.city)?draft.city:""} disabled={draft.deliveryMethod === "pickup"} onChange={(e) => patch("city", e.target.value)}>
+              {draft.deliveryMethod==="pickup"?<option value="Fes">Fes</option>:<option value="" disabled>اختاري مدينة</option>}
+              {draft.deliveryMethod!=="pickup" && cities.filter((c) => c.active).map((city) => <option key={city.name} value={city.name}>{city.name}</option>)}
             </select>
           </label>
           {draft.deliveryMethod === "homeDelivery" && (
@@ -391,14 +400,17 @@ export default function OrderClient() {
         <StepHeading number={draft.orderType === "شراء" ? 6 : 5}>الدفع</StepHeading>
         <div className="fieldGrid">
           <label>طريقة الدفع
-            <select value={draft.paymentMethod} onChange={(e) => {
+            <select required value={draft.paymentMethod==="cash_at_store"&&draft.deliveryMethod!=="pickup"?"":draft.paymentMethod} onChange={(e) => {
               const value = e.target.value as OrderDraft["paymentMethod"];
               patch("paymentMethod", value);
+              if(value!=="cash_at_store"&&draft.orderType==="شراء"&&!draft.bankTransferPlan)
+                patch("bankTransferPlan",shop.depositPaymentEnabled?"deposit":shop.fullPaymentEnabled?"full":"");
               if (value === "cash_at_store") {
                 patch("bankTransferPlan", "");
                 patch("paymentProvider", "");
               }
             }}>
+              <option value="" disabled>اختاري طريقة الدفع</option>
               {shop.bankTransferEnabled && <option value="bank_transfer">تحويل بنكي</option>}
               {shop.cashTransferAgencyEnabled && <option value="cash_transfer_agency">تحويل عبر وكالة</option>}
               {shop.cashAtStoreEnabled && draft.deliveryMethod === "pickup" && <option value="cash_at_store">نقدًا عند الاستلام</option>}
@@ -459,7 +471,7 @@ export default function OrderClient() {
         )}
       </aside>
 
-      <button className="submitOrder" type="submit" disabled={submitting || loadingData || uploading || !quote}>
+      <button className="submitOrder" type="submit" disabled={submitting || loadingData || uploading || !quote || !shop.acceptingOrders || shop.maintenanceMode}>
         {submitting ? "جاري إرسال الطلب…" : "تأكيد وإرسال الطلب"}
       </button>
       <p className="privacyNote">لا تحتاج إلى حساب. تُستخدم بياناتك لمعالجة الطلب والتواصل معك فقط.</p>

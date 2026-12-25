@@ -30,15 +30,21 @@ function getServiceAccount() {
 }
 
 function getAdminApp() {
-  const existing = getApps()[0];
-  if (existing) return existing;
+  const demo = process.env.NEXT_PUBLIC_STORE_ENV !== "production";
+  const existing = getApps().find(app=>app.name==="store-admin");
+  if(existing) return existing;
 
+  if(demo && process.env.FIRESTORE_EMULATOR_HOST==="127.0.0.1:8080" && process.env.GCLOUD_PROJECT==="demo-graduation-morocco"){
+    return initializeApp({projectId:"demo-graduation-morocco"}, "store-admin");
+  }
+  if(demo || process.env.FIRESTORE_EMULATOR_HOST) throw new Error("Store not configured");
   const serviceAccount = getServiceAccount();
   const data = serviceAccount as unknown as { project_id: string };
+  if (data.project_id !== "graduation-morocco-app") throw new Error("Store not configured");
   return initializeApp({
     credential: cert(serviceAccount),
     projectId: String(data.project_id),
-  });
+  }, "store-admin");
 }
 
 export function getAdminFirestore() {

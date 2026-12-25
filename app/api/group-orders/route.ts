@@ -1,3 +1,5 @@
+import {deliveryCities} from "@/lib/catalog";
+import { allocate } from "@/lib/inventory";
 import { NextResponse } from "next/server";
 import { DateTime } from "luxon";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
@@ -57,14 +59,9 @@ export async function POST(request: Request) {
 
 
     const members = Array.isArray(draft.members) ? draft.members.map((x) => String(x).trim()).filter(Boolean) : [];
-    const excelUrl = draft.orderType === "شراء" ? String(draft.membersExcelUrl ?? "").trim() || null : null;
-    const excelName = draft.orderType === "شراء" ? String(draft.membersExcelName ?? "").trim() || null : null;
+    if (draft.membersExcelUrl || draft.membersExcelName) throw new Error("الصق الأسماء مباشرة دون رفع الملف.");
     if (draft.orderType === "شراء") {
-      if (excelUrl) {
-        if (!/^https:\/\//i.test(excelUrl) || excelUrl.length > 2048 || !excelName || excelName.length > 180) throw new Error("ملف Excel المرفق غير صالح. أعد رفع الملف.");
-      } else if (members.length !== quantity) {
-        throw new Error("أدخل اسمًا لكل فرد أو أرفق ملف Excel يحتوي على أسماء المجموعة.");
-      }
+      if (members.length !== quantity) throw new Error("أدخل اسمًا لكل فرد.");
       if (members.length > 100 || members.some((member) => !member || member.length > 120)) throw new Error("تحقق من أسماء أفراد المجموعة.");
     }
     if (!["fullOutfit", "shawlAndCap"].includes(draft.productType)) throw new Error("نوع المنتج غير صالح.");
@@ -91,87 +88,80 @@ export async function POST(request: Request) {
     if (draft.fabric !== "ساتان" && draft.fabric !== "موبرة") throw new Error("اختر نوع القماش.");
     const shawlColor = String(draft.shawlColor ?? "").trim();
     if (!shawlColor || shawlColor.length > 80) throw new Error("أدخل لون الوشاح بشكل صحيح.");
-    const [productsSnap, citiesSnap, rulesSnap] = await Promise.all([
-      db.collection("products").get(), db.collection("delivery_settings").get(), db.doc("settings/order_rules").get(),
-    ]);
-    const product = productsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as PublicProduct)
-      .find((item) => item.productType === (draft.orderType === "كراء" ? "fullOutfit" : draft.productType) && item.active !== false);
-    if (!product) throw new Error("المنتج المحدد غير متاح حاليًا.");
-    const baseUnitPrice = draft.orderType === "شراء"
-      ? (draft.fabric === "ساتان" ? Number(product.purchaseSatin) : Number(product.purchaseMoubara))
-      : (draft.fabric === "ساتان" ? Number(product.rentalSatin) : Number(product.rentalMoubara));
-    if (!Number.isSafeInteger(baseUnitPrice) || baseUnitPrice < 0) throw new Error("سعر المنتج غير مضبوط.");
-    const unitPriceApplied = baseUnitPrice + (isPurchase
-      ? (rightShawl.enabled || leftShawl.enabled || backShawl.enabled ? 40 : 0) + (cap.enabled ? 40 : 0) : 0);
-    const defaults = [
-      ["Fes", "fes", 20], ["Meknes", "city_meknes", 50], ["Sefrou", "city_sefrou", 50],
-      ["Ifrane", "city_ifrane", 50], ["El Hajeb", "city_el_hajeb", 50], ["Taza", "city_taza", 50],
-      ["Rabat", "city_rabat", 60], ["Casablanca", "city_casablanca", 60], ["Marrakech", "city_marrakech", 60],
-      ["Tangier", "city_tangier", 60], ["Agadir", "city_agadir", 60], ["Oujda", "city_oujda", 60],
-      ["Tetouan", "city_tetouan", 60], ["Nador", "city_nador", 60],
-    ];
-    const cityMap = new Map(defaults.map(([name, id, price]) => [String(name), { id: String(id), name: String(name), price: Number(price) }]));
-    citiesSnap.docs.forEach((doc) => {
-      const item = doc.data();
-      if (item.type === "city" && item.active !== false && typeof item.name === "string" && item.name.trim() && item.name.trim() !== "Fes") {
-        cityMap.set(item.name.trim(), { id: doc.id, name: item.name.trim(), price: Number(item.price) });
-      }
-    });
-    const selectedCity = cityMap.get(city);
-    if (!selectedCity || !Number.isSafeInteger(selectedCity.price) || selectedCity.price < 0) throw new Error("مدينة التوصيل المحددة غير متاحة حاليًا.");
-    const deliveryFeeApplied = draft.deliveryMethod === "pickup" ? 0 : selectedCity.price;
-    const deliveryPricingDocumentId = draft.deliveryMethod === "pickup" ? "" : selectedCity.id;
-    const productTotalEstimate = unitPriceApplied * quantity;
-    const totalPriceEstimate = productTotalEstimate + deliveryFeeApplied;
-    if (!Number.isSafeInteger(productTotalEstimate) || !Number.isSafeInteger(totalPriceEstimate)) {
-      throw new Error("إجمالي سعر الطلب الجماعي خارج النطاق المسموح.");
-    }
-    const rules = rulesSnap.exists ? rulesSnap.data() ?? {} : {};
-    const purchasePreparationDaysApplied = Number.isSafeInteger(rules.purchasePreparationDays) ? Number(rules.purchasePreparationDays) : 2;
-    const rentalAdvanceHoursApplied = Number.isSafeInteger(rules.rentalAdvanceHours) ? Number(rules.rentalAdvanceHours) : 24;
-    const minimumSchedule = draft.orderType === "شراء"
-      ? DateTime.now().setZone(TZ).plus({ days: purchasePreparationDaysApplied })
-      : DateTime.now().setZone(TZ).plus({ hours: rentalAdvanceHoursApplied });
-    if (scheduled < minimumSchedule) {
-      throw new Error(draft.orderType === "شراء"
-        ? `الشراء الجماعي يحتاج ${purchasePreparationDaysApplied} يوم/أيام على الأقل للتحضير.`
-        : `الكراء الجماعي يحتاج حجزًا مسبقًا بـ${rentalAdvanceHoursApplied} ساعة على الأقل.`);
-    }
-
-    const shopSnap = await db.doc("settings/shop").get();
-    const shop = shopSnap.exists ? shopSnap.data() ?? {} : {};
-    if (shop.acceptingOrders === false || shop.maintenanceMode === true ||
-        (isPurchase && shop.purchaseEnabled === false) || (!isPurchase && shop.rentalEnabled === false)) {
-      throw new Error("استقبال هذا النوع من الطلبات متوقف مؤقتًا.");
-    }
-    const rentalSecurityDepositUnit = !isPurchase
-      ? Math.max(0, Number(draft.fabric === "ساتان"
-        ? shop.rentalSecurityDepositSatin ?? 250
-        : shop.rentalSecurityDepositMoubara ?? 300) || 0)
-      : 0;
-    if (!isPurchase && (!Number.isSafeInteger(rentalSecurityDepositUnit) || rentalSecurityDepositUnit <= 0)) {
-      throw new Error("قيمة ضمان الكراء غير مضبوطة.");
-    }
-    const rentalSecurityDepositAmount = rentalSecurityDepositUnit * quantity;
-    if (!Number.isSafeInteger(rentalSecurityDepositAmount)) {
-      throw new Error("إجمالي ضمان الكراء الجماعي خارج النطاق المسموح.");
-    }
-    const amountDueNowEstimate = !isPurchase
-      ? rentalSecurityDepositAmount + deliveryFeeApplied
-      : totalPriceEstimate;
-    if (!Number.isSafeInteger(amountDueNowEstimate)) {
-      throw new Error("المبلغ المطلوب عند الاستلام خارج النطاق المسموح.");
-    }
-
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const bytes = crypto.getRandomValues(new Uint8Array(8));
-    const suffix = Array.from(bytes, (value) => chars[value % chars.length]).join("");
-    const year = DateTime.now().setZone(TZ).year;
-    const number = `GRP-${year}-${suffix}`;
-    const returnAt = !isPurchase ? scheduled.plus({ hours: 24 }) : null;
+    if(typeof draft.catalogProductId !== "string" || !draft.catalogProductId || draft.catalogProductId.includes("/") || draft.catalogProductId.length>256)
+      throw new Error("اختاري المنتج من القائمة الحالية.");
     const transactionResult = await db.runTransaction(async (transaction) => {
       const cached = await readIdempotentResponse(transaction, protection);
       if (cached) return { response: cached, replay: true as const };
+      const [productSnap, citiesSnap, rulesSnap] = await Promise.all([
+        transaction.get(db.collection("products").doc(draft.catalogProductId!)), transaction.get(db.collection("delivery_settings")), transaction.get(db.doc("settings/order_rules")),
+      ]);
+      const product = {...productSnap.data(),id:productSnap.id} as PublicProduct;
+      if (!productSnap.exists || product.productType !== draft.productType || product.active === false)
+        throw new Error("المنتج المحدد غير متاح حالياً.");
+      const baseUnitPrice = draft.orderType === "شراء"
+        ? (draft.fabric === "ساتان" ? product.purchaseSatin : product.purchaseMoubara)
+        : (draft.fabric === "ساتان" ? product.rentalSatin : product.rentalMoubara);
+      if (!Number.isSafeInteger(baseUnitPrice) || baseUnitPrice < 0) throw new Error("سعر المنتج غير مضبوط.");
+      const unitPriceApplied = baseUnitPrice + (isPurchase
+        ? (rightShawl.enabled || leftShawl.enabled || backShawl.enabled ? 40 : 0) + (cap.enabled ? 40 : 0) : 0);
+      const selectedCity = draft.deliveryMethod==="pickup" && city==="Fes"
+        ? {id:"",price:0} : deliveryCities(citiesSnap.docs).find(item=>item.name===city);
+      if (draft.deliveryMethod==="pickup" && city!=="Fes") throw new Error("الاستلام من فاس فقط.");
+      if (!selectedCity || !Number.isSafeInteger(selectedCity.price) || selectedCity.price < 0) throw new Error("مدينة التوصيل المحددة غير متاحة حاليًا.");
+      const deliveryFeeApplied = draft.deliveryMethod === "pickup" ? 0 : selectedCity.price;
+      const deliveryPricingDocumentId = draft.deliveryMethod === "pickup" ? "" : selectedCity.id;
+      const productTotalEstimate = unitPriceApplied * quantity;
+      const totalPriceEstimate = productTotalEstimate + deliveryFeeApplied;
+      if (!Number.isSafeInteger(productTotalEstimate) || !Number.isSafeInteger(totalPriceEstimate)) {
+        throw new Error("إجمالي سعر الطلب الجماعي خارج النطاق المسموح.");
+      }
+      const rules = rulesSnap.exists ? rulesSnap.data() ?? {} : {};
+      const purchasePreparationDaysApplied = Number.isSafeInteger(rules.purchasePreparationDays) ? Number(rules.purchasePreparationDays) : 2;
+      const rentalAdvanceHoursApplied = Number.isSafeInteger(rules.rentalAdvanceHours) ? Number(rules.rentalAdvanceHours) : 24;
+      const minimumSchedule = draft.orderType === "شراء"
+        ? DateTime.now().setZone(TZ).plus({ days: purchasePreparationDaysApplied })
+        : DateTime.now().setZone(TZ).plus({ hours: rentalAdvanceHoursApplied });
+      if (scheduled < minimumSchedule) {
+        throw new Error(draft.orderType === "شراء"
+          ? `الشراء الجماعي يحتاج ${purchasePreparationDaysApplied} يوم/أيام على الأقل للتحضير.`
+          : `الكراء الجماعي يحتاج حجزًا مسبقًا بـ${rentalAdvanceHoursApplied} ساعة على الأقل.`);
+      }
+
+      const shopSnap = await transaction.get(db.doc("settings/shop"));
+      const shop = shopSnap.exists ? shopSnap.data() ?? {} : {};
+      if (shop.acceptingOrders !== true || shop.maintenanceMode !== false ||
+          (isPurchase && shop.purchaseEnabled !== true) || (!isPurchase && shop.rentalEnabled !== true)) {
+        throw new Error("استقبال هذا النوع من الطلبات متوقف مؤقتًا.");
+      }
+      const rentalSecurityDepositUnit = !isPurchase
+        ? Math.max(0, Number(draft.fabric === "ساتان"
+          ? shop.rentalSecurityDepositSatin ?? 250
+          : shop.rentalSecurityDepositMoubara ?? 300) || 0)
+        : 0;
+      if (!isPurchase && (!Number.isSafeInteger(rentalSecurityDepositUnit) || rentalSecurityDepositUnit <= 0)) {
+        throw new Error("قيمة ضمان الكراء غير مضبوطة.");
+      }
+      const rentalSecurityDepositAmount = rentalSecurityDepositUnit * quantity;
+      if (!Number.isSafeInteger(rentalSecurityDepositAmount)) {
+        throw new Error("إجمالي ضمان الكراء الجماعي خارج النطاق المسموح.");
+      }
+      const amountDueNowEstimate = !isPurchase
+        ? rentalSecurityDepositAmount + deliveryFeeApplied
+        : totalPriceEstimate;
+      if (!Number.isSafeInteger(amountDueNowEstimate)) {
+        throw new Error("المبلغ المطلوب عند الاستلام خارج النطاق المسموح.");
+      }
+
+      if ((draft.expectedTotal!==undefined && draft.expectedTotal!==totalPriceEstimate) ||
+          (draft.expectedDeposit!==undefined && draft.expectedDeposit!==rentalSecurityDepositAmount))
+        throw new Error("تغير السعر أو الضمان. حدّثي الصفحة وراجعي المبلغ قبل تأكيد الطلب.");
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const bytes = crypto.getRandomValues(new Uint8Array(8));
+      const suffix = Array.from(bytes, (value) => chars[value % chars.length]).join("");
+      const year = DateTime.now().setZone(TZ).year;
+      const number = `GRP-${year}-${suffix}`;
+      const returnAt = !isPurchase ? scheduled.plus({ hours: 24 }) : null;
       const ref = db.doc(`group_orders/${number}`);
       const trackingRef = db.doc(`order_tracking/${number}`);
       const phoneLookupRef = db.doc(`tracking_phone_lookup/${phone}`);
@@ -180,14 +170,16 @@ export async function POST(request: Request) {
       const previous = Array.isArray(lookupData.orderNumbers)
         ? lookupData.orderNumbers.filter((value: unknown) => typeof value === "string" && (/^GM-[0-9]{4}-[0-9]{6}$/.test(value) || /^GRP-[0-9]{4}-[A-HJ-NP-Z2-9]{8}$/.test(value)))
         : typeof lookupData.orderNumber === "string" ? [lookupData.orderNumber] : [];
+      await allocate(db,transaction,product,draft,number,quantity,scheduled.toMillis());
       transaction.create(ref, {
+        inventoryVersion:1, size:draft.size??"", catalogProductNameAr:product.nameAr,
         groupOrderNumber: number, orderType: draft.orderType, quantity,
         responsibleName: name, phoneNumber: phone, city,
         deliveryMethod: draft.deliveryMethod, address: draft.deliveryMethod === "pickup" ? "" : address,
         scheduledAt: Timestamp.fromDate(scheduled.toUTC().toJSDate()),
         returnAt: returnAt ? Timestamp.fromDate(returnAt.toUTC().toJSDate()) : null,
-        members: isPurchase && !excelUrl ? members : [],
-        membersExcelUrl: excelUrl, membersExcelName: excelName,
+        members: isPurchase ? members : [],
+        membersExcelUrl: null, membersExcelName: null,
         productType: isPurchase ? draft.productType : "fullOutfit",
         rightShawl, leftShawl, backShawl, cap, referenceImages,
         customizationScope: "shared_group_design", notes,
@@ -234,6 +226,6 @@ export async function POST(request: Request) {
     }
     const message = error instanceof Error ? error.message : "تعذر إرسال الطلب الجماعي.";
     const status = /not configured|service-account/i.test(message) ? 503 : 400;
-    return NextResponse.json({ error: status === 503 ? "الخادم غير مكتمل الإعداد بعد." : message }, { status });
+    return NextResponse.json({ error: status === 503 ? "الخادم غير مكتمل الإعداد بعد." : /^[\u0600-\u06ff]/.test(message) ? message : "تعذر إتمام الطلب. يرجى المحاولة مجدداً." }, { status });
   }
 }

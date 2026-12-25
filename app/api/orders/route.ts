@@ -1,3 +1,5 @@
+import {deliveryCities} from "@/lib/catalog";
+import { allocate } from "@/lib/inventory";
 import { NextResponse } from "next/server";
 import { DateTime } from "luxon";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
@@ -11,22 +13,6 @@ export const dynamic = "force-dynamic";
 
 const TZ = "Africa/Casablanca";
 const phonePattern = /^(05|06|07)[0-9]{8}$/;
-const DEFAULT_CITIES: DeliveryCity[] = [
-  { id: "fes", name: "Fes", price: 20, active: true },
-  { id: "city_meknes", name: "Meknes", price: 50, active: true },
-  { id: "city_sefrou", name: "Sefrou", price: 50, active: true },
-  { id: "city_ifrane", name: "Ifrane", price: 50, active: true },
-  { id: "city_el_hajeb", name: "El Hajeb", price: 50, active: true },
-  { id: "city_taza", name: "Taza", price: 50, active: true },
-  { id: "city_rabat", name: "Rabat", price: 60, active: true },
-  { id: "city_casablanca", name: "Casablanca", price: 60, active: true },
-  { id: "city_marrakech", name: "Marrakech", price: 60, active: true },
-  { id: "city_tangier", name: "Tangier", price: 60, active: true },
-  { id: "city_agadir", name: "Agadir", price: 60, active: true },
-  { id: "city_oujda", name: "Oujda", price: 60, active: true },
-  { id: "city_tetouan", name: "Tetouan", price: 60, active: true },
-  { id: "city_nador", name: "Nador", price: 60, active: true },
-];
 const disabledPrinting = (): PrintingOption => ({ enabled: false, type: "", text: "", logoPath: null });
 
 function normalizePrinting(option: PrintingOption): PrintingOption {
@@ -54,15 +40,15 @@ function readShop(data: Record<string, unknown>): ShopSettings {
   const number = (key: keyof ShopSettings, fallback: number) =>
     typeof data[key] === "number" && Number.isFinite(data[key]) ? Math.trunc(data[key] as number) : fallback;
   return {
-    acceptingOrders: bool("acceptingOrders", true),
-    purchaseEnabled: bool("purchaseEnabled", true),
-    rentalEnabled: bool("rentalEnabled", true),
-    maintenanceMode: bool("maintenanceMode", false),
-    cashAtStoreEnabled: bool("cashAtStoreEnabled", true),
-    bankTransferEnabled: bool("bankTransferEnabled", true),
-    cashTransferAgencyEnabled: bool("cashTransferAgencyEnabled", true),
-    depositPaymentEnabled: bool("depositPaymentEnabled", true),
-    fullPaymentEnabled: bool("fullPaymentEnabled", true),
+    acceptingOrders: bool("acceptingOrders", false),
+    purchaseEnabled: bool("purchaseEnabled", false),
+    rentalEnabled: bool("rentalEnabled", false),
+    maintenanceMode: bool("maintenanceMode", true),
+    cashAtStoreEnabled: bool("cashAtStoreEnabled", false),
+    bankTransferEnabled: bool("bankTransferEnabled", false),
+    cashTransferAgencyEnabled: bool("cashTransferAgencyEnabled", false),
+    depositPaymentEnabled: bool("depositPaymentEnabled", false),
+    fullPaymentEnabled: bool("fullPaymentEnabled", false),
     paymentDeadlineHours: number("paymentDeadlineHours", 48),
     depositPercentage: number("depositPercentage", 50),
     rentalSecurityDepositSatin: Math.max(0, number("rentalSecurityDepositSatin", 250)),
@@ -100,6 +86,7 @@ function validateAndBuild(draft: OrderDraft, products: PublicProduct[], cities: 
   if (!shawlColor || shawlColor.length > 80) throw new Error("اختر لون الوشاح.");
   if (draft.productType !== "shawlOnly" && !["ذكر", "أنثى"].includes(draft.gender)) throw new Error("اختر الجنس بشكل صحيح.");
   if (String(draft.notes ?? "").length > 1000 || String(draft.deliveryNotes ?? "").length > 1000) throw new Error("الملاحظات أطول من المسموح.");
+  if(draft.deliveryMethod==="pickup" && cityName!=="Fes") throw new Error("الاستلام من فاس فقط.");
   if (!cityName || cityName.length > 80) throw new Error("اختر المدينة.");
   if (draft.deliveryMethod !== "pickup" && draft.deliveryMethod !== "homeDelivery") throw new Error("طريقة التوصيل غير صالحة.");
   if (draft.deliveryMethod === "homeDelivery" && (address.length < 3 || address.length > 500)) throw new Error("أدخل عنوان التوصيل.");
@@ -142,15 +129,10 @@ function validateAndBuild(draft: OrderDraft, products: PublicProduct[], cities: 
   if (!Number.isSafeInteger(productPrice) || productPrice < 0) throw new Error("إجمالي سعر المنتج غير صالح.");
   let deliveryFee = 0, deliveryDocumentId = "";
   if (draft.deliveryMethod === "homeDelivery") {
-    if (cityName === "Fes") {
-      deliveryFee = 20;
-      deliveryDocumentId = "fes";
-    } else {
       const city = cities.find((item) => item.name === cityName && item.active);
       if (!city || !Number.isSafeInteger(city.price) || city.price < 0) throw new Error("مدينة التوصيل المحددة غير متاحة حاليًا.");
       deliveryFee = city.price;
       deliveryDocumentId = city.id;
-    }
   }
   const rentalSecurityDeposit = draft.orderType === "كراء"
     ? (draft.fabric === "ساتان" ? shop.rentalSecurityDepositSatin : shop.rentalSecurityDepositMoubara)
@@ -210,44 +192,32 @@ export async function POST(request: Request) {
     });
     if (protection.replay) return NextResponse.json(protection.replay, { status: 200 });
 
-    const [productsSnap, citiesSnap, shopSnap, rulesSnap] = await Promise.all([
-      db.collection("products").get(),
-      db.collection("delivery_settings").where("type", "==", "city").get(),
-      db.doc("settings/shop").get(),
-      db.doc("settings/order_rules").get(),
-    ]);
-
-    const products = productsSnap.docs.map((snap) => {
-      const d = snap.data();
-      return {
-        id: snap.id, productType: d.productType, nameAr: d.nameAr ?? d.name ?? "منتج تخرج",
-        nameEn: d.nameEn ?? "", active: d.active !== false,
-        purchaseSatin: d.purchaseSatin, purchaseMoubara: d.purchaseMoubara,
-        rentalSatin: d.rentalSatin, rentalMoubara: d.rentalMoubara,
-      } as PublicProduct;
-    });
-    const cityMap = new Map(DEFAULT_CITIES.map((city) => [city.name, city]));
-    for (const snap of citiesSnap.docs) {
-      const d = snap.data();
-      const name = String(d.name ?? "").trim();
-      if (!name || name === "Fes" || d.active === false) continue;
-      cityMap.set(name, {
-        id: snap.id,
-        name,
-        price: Number.isFinite(d.price) ? Math.trunc(d.price) : 60,
-        active: true,
-      });
-    }
-    const cities = [...cityMap.values()];
-    const shop = readShop(shopSnap.exists ? shopSnap.data() ?? {} : {});
-    const rules = readRules(rulesSnap.exists ? rulesSnap.data() ?? {} : {});
-    const order = validateAndBuild(draft, products, cities, shop, rules);
-
-    const year = DateTime.now().setZone(TZ).year;
-    const counterRef = db.doc(`order_number_counters/${year}`);
+    if(typeof draft.catalogProductId !== "string" || !draft.catalogProductId || draft.catalogProductId.includes("/") || draft.catalogProductId.length>256)
+      throw new Error("اختاري المنتج من القائمة الحالية.");
     const transactionResult = await db.runTransaction(async (transaction) => {
       const cached = await readIdempotentResponse(transaction, protection);
       if (cached) return { response: cached, replay: true as const };
+      const [productSnap, citiesSnap, shopSnap, rulesSnap] = await Promise.all([
+        transaction.get(db.collection("products").doc(draft.catalogProductId!)),
+        transaction.get(db.collection("delivery_settings")),
+        transaction.get(db.doc("settings/shop")),
+        transaction.get(db.doc("settings/order_rules")),
+      ]);
+
+      const product = {...productSnap.data(),id:productSnap.id} as PublicProduct;
+      if (!productSnap.exists || product.productType !== draft.productType || product.active === false)
+        throw new Error("المنتج المحدد غير متاح حالياً.");
+      const products = [{...product,active:true}];
+      const cities=deliveryCities(citiesSnap.docs);
+      const shop = readShop(shopSnap.exists ? shopSnap.data() ?? {} : {});
+      const rules = readRules(rulesSnap.exists ? rulesSnap.data() ?? {} : {});
+      const order = validateAndBuild(draft, products, cities, shop, rules);
+
+      if ((draft.expectedTotal!==undefined && draft.expectedTotal!==order.total) ||
+          (draft.expectedDeposit!==undefined && draft.expectedDeposit!==order.rentalSecurityDeposit))
+        throw new Error("تغير السعر أو الضمان. حدّثي الصفحة وراجعي المبلغ قبل تأكيد الطلب.");
+      const year = DateTime.now().setZone(TZ).year;
+      const counterRef = db.doc(`order_number_counters/${year}`);
       const counterSnap = await transaction.get(counterRef);
       const initial = year === 2026 ? 17 : 0;
       const stored = counterSnap.exists ? Number(counterSnap.data()?.lastNumber ?? initial) : initial;
@@ -310,7 +280,8 @@ export async function POST(request: Request) {
           orderData.depositRequiredAmount = depositAmount;
         }
       }
-      transaction.create(orderRef, orderData);
+      await allocate(db,transaction,product,draft,number,1,order.scheduled.toMillis());
+      transaction.create(orderRef, {...orderData,inventoryVersion:1,size:draft.size??""});
       transaction.create(trackingRef, {
         orderNumber: number, status: "received", orderType: draft.orderType,
         productType: draft.productType, createdAt: FieldValue.serverTimestamp(),
@@ -339,6 +310,6 @@ export async function POST(request: Request) {
     }
     const message = error instanceof Error ? error.message : "تعذر إرسال الطلب.";
     const status = /not configured|service-account/i.test(message) ? 503 : 400;
-    return NextResponse.json({ error: status === 503 ? "الخادم غير مكتمل الإعداد بعد." : message }, { status });
+    return NextResponse.json({ error: status === 503 ? "الخادم غير مكتمل الإعداد بعد." : /^[\u0600-\u06ff]/.test(message) ? message : "تعذر إتمام الطلب. يرجى المحاولة مجدداً." }, { status });
   }
 }

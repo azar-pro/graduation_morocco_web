@@ -621,8 +621,8 @@ service cloud.firestore {
     }
 
         match /order_tracking/{orderId} {
-      // Public tracking remains read-only by order number.
-      allow get: if validOrderNumber(orderId);
+      // Customer lookup is verified on the server.
+      allow get: if isAdmin();
       allow list: if isAdmin();
       allow create, update, delete: if isAdmin();
     }

@@ -3,9 +3,10 @@
 import {
   collection,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
 } from "firebase/firestore";
+import { visible,prices,deliveryCities } from "./catalog";
 import { db } from "@/lib/firebase";
 import type {
   DeliveryCity,
@@ -15,15 +16,15 @@ import type {
 } from "@/lib/order-types";
 
 export const DEFAULT_SHOP: ShopSettings = {
-  acceptingOrders: true,
-  purchaseEnabled: true,
-  rentalEnabled: true,
+  acceptingOrders: false,
+  purchaseEnabled: false,
+  rentalEnabled: false,
   maintenanceMode: false,
-  cashAtStoreEnabled: true,
-  bankTransferEnabled: true,
-  cashTransferAgencyEnabled: true,
-  depositPaymentEnabled: true,
-  fullPaymentEnabled: true,
+  cashAtStoreEnabled: false,
+  bankTransferEnabled: false,
+  cashTransferAgencyEnabled: false,
+  depositPaymentEnabled: false,
+  fullPaymentEnabled: false,
   paymentDeadlineHours: 48,
   depositPercentage: 50,
   rentalSecurityDepositSatin: 250,
@@ -37,22 +38,7 @@ export const DEFAULT_RULES: OrderRules = {
   urgentMinimumHours: 12,
 };
 
-export const DEFAULT_CITIES: DeliveryCity[] = [
-  { id: "fes", name: "Fes", price: 20, active: true },
-  { id: "city_meknes", name: "Meknes", price: 50, active: true },
-  { id: "city_sefrou", name: "Sefrou", price: 50, active: true },
-  { id: "city_ifrane", name: "Ifrane", price: 50, active: true },
-  { id: "city_el_hajeb", name: "El Hajeb", price: 50, active: true },
-  { id: "city_taza", name: "Taza", price: 50, active: true },
-  { id: "city_rabat", name: "Rabat", price: 60, active: true },
-  { id: "city_casablanca", name: "Casablanca", price: 60, active: true },
-  { id: "city_marrakech", name: "Marrakech", price: 60, active: true },
-  { id: "city_tangier", name: "Tangier", price: 60, active: true },
-  { id: "city_agadir", name: "Agadir", price: 60, active: true },
-  { id: "city_oujda", name: "Oujda", price: 60, active: true },
-  { id: "city_tetouan", name: "Tetouan", price: 60, active: true },
-  { id: "city_nador", name: "Nador", price: 60, active: true },
-];
+export const DEFAULT_CITIES: DeliveryCity[] = [];
 
 const bool = (value: unknown, fallback: boolean) =>
   typeof value === "boolean" ? value : fallback;
@@ -60,19 +46,19 @@ const integer = (value: unknown, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : fallback;
 
 export async function loadShopSettings(): Promise<ShopSettings> {
-  const snap = await getDoc(doc(db, "settings", "shop"));
+  const snap = await getDocFromServer(doc(db, "settings", "shop"));
   if (!snap.exists()) return DEFAULT_SHOP;
   const d = snap.data();
   return {
-    acceptingOrders: bool(d.acceptingOrders, true),
-    purchaseEnabled: bool(d.purchaseEnabled, true),
-    rentalEnabled: bool(d.rentalEnabled, true),
-    maintenanceMode: bool(d.maintenanceMode, false),
-    cashAtStoreEnabled: bool(d.cashAtStoreEnabled, true),
-    bankTransferEnabled: bool(d.bankTransferEnabled, true),
-    cashTransferAgencyEnabled: bool(d.cashTransferAgencyEnabled, true),
-    depositPaymentEnabled: bool(d.depositPaymentEnabled, true),
-    fullPaymentEnabled: bool(d.fullPaymentEnabled, true),
+    acceptingOrders: bool(d.acceptingOrders, false),
+    purchaseEnabled: bool(d.purchaseEnabled, false),
+    rentalEnabled: bool(d.rentalEnabled, false),
+    maintenanceMode: bool(d.maintenanceMode, true),
+    cashAtStoreEnabled: bool(d.cashAtStoreEnabled, false),
+    bankTransferEnabled: bool(d.bankTransferEnabled, false),
+    cashTransferAgencyEnabled: bool(d.cashTransferAgencyEnabled, false),
+    depositPaymentEnabled: bool(d.depositPaymentEnabled, false),
+    fullPaymentEnabled: bool(d.fullPaymentEnabled, false),
     paymentDeadlineHours: integer(d.paymentDeadlineHours, 48),
     depositPercentage: integer(d.depositPercentage, 50),
     rentalSecurityDepositSatin: Math.max(0, integer(d.rentalSecurityDepositSatin, 250)),
@@ -81,7 +67,7 @@ export async function loadShopSettings(): Promise<ShopSettings> {
 }
 
 export async function loadOrderRules(): Promise<OrderRules> {
-  const snap = await getDoc(doc(db, "settings", "order_rules"));
+  const snap = await getDocFromServer(doc(db, "settings", "order_rules"));
   if (!snap.exists()) return DEFAULT_RULES;
   const d = snap.data();
   return {
@@ -93,42 +79,18 @@ export async function loadOrderRules(): Promise<OrderRules> {
 }
 
 export async function loadProducts(): Promise<PublicProduct[]> {
-  const snap = await getDocs(collection(db, "products"));
-  return snap.docs
-    .map((x) => ({ id: x.id, ...x.data() } as Record<string, unknown>))
-    .filter((x) => x.active !== false)
-    .filter((x) => ["fullOutfit", "shawlAndCap", "shawlOnly"].includes(String(x.productType)))
-    .map((x) => ({
-      id: String(x.id),
-      productType: String(x.productType) as PublicProduct["productType"],
-      nameAr: String(x.nameAr ?? x.name ?? "منتج تخرج"),
-      nameEn: String(x.nameEn ?? ""),
-      active: x.active !== false,
-      purchaseSatin: integer(x.purchaseSatin, 0),
-      purchaseMoubara: integer(x.purchaseMoubara, 0),
-      rentalSatin: integer(x.rentalSatin, 0),
-      rentalMoubara: integer(x.rentalMoubara, 0),
-    }));
+  const snap = await getDocsFromServer(collection(db, "products"));
+  return snap.docs.map(doc=>{
+    const x=doc.data();
+    return {...x, id:doc.id, nameAr:String(x.nameAr??x.name??""),
+      restockDay:x.restockDate?.toDate?.().toISOString().slice(0,10),
+      imageUrls:Array.isArray(x.imageUrls)?x.imageUrls:(x.imageUrl?[x.imageUrl]:[])
+    } as PublicProduct;
+  }).filter(p=>visible(p) && ["fullOutfit","shawlAndCap","shawlOnly"].includes(p.productType)
+    && prices.every(k=>Number.isSafeInteger(p[k]) && p[k]>=0))
+    .sort((a,b)=>(a.sortOrder??0)-(b.sortOrder??0));
 }
 
 export async function loadDeliveryCities(): Promise<DeliveryCity[]> {
-  try {
-    const snap = await getDocs(collection(db, "delivery_settings"));
-    const dynamic = snap.docs
-      .map((x) => ({ id: x.id, ...x.data() } as Record<string, unknown>))
-      .filter((x) => x.type === "city" && x.active !== false)
-      .map((x) => ({
-        id: String(x.id),
-        name: String(x.name ?? "").trim(),
-        price: integer(x.price, 60),
-        active: true,
-      }))
-      .filter((x) => x.name && x.name !== "Fes");
-
-    const byName = new Map(DEFAULT_CITIES.map((x) => [x.name, x]));
-    for (const city of dynamic) byName.set(city.name, city);
-    return [...byName.values()];
-  } catch {
-    return DEFAULT_CITIES;
-  }
+  return deliveryCities((await getDocsFromServer(collection(db,"delivery_settings"))).docs);
 }

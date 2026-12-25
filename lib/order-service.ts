@@ -1,5 +1,6 @@
 "use client";
 
+import { matches } from "./catalog";
 import { DateTime } from "luxon";
 import type {
   DeliveryCity,
@@ -22,6 +23,9 @@ export type PrintingOption = {
 
 export type OrderDraft = {
   orderType: OrderType;
+  expectedTotal?:number; expectedDeposit?:number;
+  catalogProductId?: string;
+  size?: string;
   productType: ProductType;
   gender: "" | "ذكر" | "أنثى";
   fabric: "ساتان" | "موبرة";
@@ -68,7 +72,7 @@ export function quoteOrder(
   order: OrderDraft,
   shop: ShopSettings,
 ): OrderQuote {
-  const product = products.find((x) => x.productType === order.productType);
+  const product = products.find((x) => matches(x,order,1));
   if (!product) throw new Error("المنتج المحدد غير متاح حاليًا.");
 
   let productPrice = productBasePrice(product, order);
@@ -85,15 +89,10 @@ export function quoteOrder(
   let deliveryDocumentId = "";
 
   if (order.deliveryMethod === "homeDelivery") {
-    if (order.city === "Fes") {
-      deliveryFee = 20;
-      deliveryDocumentId = "fes";
-    } else {
       const city = cities.find((x) => x.name === order.city && x.active);
       if (!city) throw new Error("مدينة التوصيل المحددة غير متاحة حاليًا.");
       deliveryFee = city.price;
       deliveryDocumentId = city.id;
-    }
   }
 
   const rentalSecurityDeposit = order.orderType === "كراء"
@@ -256,7 +255,7 @@ export async function submitOrder(args: {
   const response = await fetch("/api/orders", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": args.idempotencyKey },
-    body: JSON.stringify({ draft: args.draft }),
+    body: JSON.stringify({ draft: {...args.draft,expectedTotal:quote.total,expectedDeposit:quote.rentalSecurityDeposit} }),
   });
   const payload = await response.json().catch(() => ({})) as {
     orderNumber?: string;
