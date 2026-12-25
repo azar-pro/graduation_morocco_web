@@ -12,9 +12,10 @@ import {
   setDoc,
   serverTimestamp,
   runTransaction,
-  writeBatch,
+  Timestamp,
 } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { prices,type CatalogFields } from "./catalog";
+import { auth, db } from "@/lib/firebase";
 
 export type AdminOrder = Record<string, unknown> & {
   id: string;
@@ -46,26 +47,40 @@ export async function loadAdminGroupOrders(max = 100): Promise<AdminGroupOrder[]
   return snap.docs.map((x) => ({ id: x.id, ...x.data() }));
 }
 
-export async function updateOrderStatus(orderNumber: string, status: string) {
-  const allowedStatuses = ["received", "review", "working", "printing", "ready", "delivery", "completed", "cancelled"];
-  if (!allowedStatuses.includes(status)) throw new Error("حالة الطلب غير صالحة.");
-  const batch = writeBatch(db);
-  const update = { status, updatedAt: serverTimestamp() };
-  batch.update(doc(db, "orders", orderNumber), update);
-  batch.update(doc(db, "order_tracking", orderNumber), update);
-  await batch.commit();
+async function changeStatus(collectionName:string,id:string,status:string){
+  if(!["received","review","working","printing","ready","delivery","completed","cancelled"].includes(status))
+    throw new Error("حالة غير صالحة.");
+  const ref=doc(db,collectionName,id);
+  await runTransaction(db,async tx=>{
+    const order=(await tx.get(ref)).data();
+    if(!order) throw new Error("الطلب غير موجود.");
+    if(order.status===status) return;
+    if(order.inventoryVersion===1){
+      if(["cancelled","completed"].includes(order.status)) throw new Error("الطلب مغلق.");
+      if(status==="cancelled"){
+        const sale=order.orderType==="شراء";
+        const target=doc(db,sale?"products":"rental_inventory",order.catalogProductId);
+        const record=(await tx.get(target)).data();
+        if(!record) throw new Error("تعذر التحقق من المخزون.");
+        if(sale){
+          const n=collectionName==="orders"?1:order.quantity;
+          if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(record.stockQuantity)||!Number.isSafeInteger(record.stockQuantity+n))
+            throw new Error("تعذر إرجاع الكمية.");
+          tx.update(target,{stockQuantity:record.stockQuantity+n,updatedAt:serverTimestamp()});
+        }else{
+          const slots={...record.slots}; delete slots[id];
+          tx.update(target,{slots,updatedAt:serverTimestamp()});
+        }
+      }
+    }
+    const update={status,updatedAt:serverTimestamp()};
+    tx.update(ref,update);
+    tx.update(doc(db,"order_tracking",id),update);
+    tx.set(doc(collection(ref,"history")),{...update,previous:order.status??null,actor:auth.currentUser?.uid??null});
+  });
 }
-
-export async function updateGroupOrderStatus(groupOrderNumber: string, status: string) {
-  const allowedStatuses = ["received", "review", "working", "printing", "ready", "delivery", "completed", "cancelled"];
-  if (!allowedStatuses.includes(status)) throw new Error("حالة الطلب غير صالحة.");
-  const batch = writeBatch(db);
-  const update = { status, updatedAt: serverTimestamp() };
-  batch.update(doc(db, "group_orders", groupOrderNumber), update);
-  batch.update(doc(db, "order_tracking", groupOrderNumber), update);
-  await batch.commit();
-}
-
+export const updateOrderStatus=(id:string,status:string)=>changeStatus("orders",id,status);
+export const updateGroupOrderStatus=(id:string,status:string)=>changeStatus("group_orders",id,status);
 
 export async function confirmGroupRentalDepositReceived(groupOrderNumber: string) {
   const ref = doc(db, "group_orders", groupOrderNumber);
@@ -234,35 +249,56 @@ export async function updateOrderPayment(args: {
 }
 
 
-export type AdminProduct = Record<string, unknown> & {
-  id: string;
-  nameAr?: string;
-  nameEn?: string;
-  productType?: string;
-  active?: boolean;
-  purchaseSatin?: number;
-  purchaseMoubara?: number;
-  rentalSatin?: number;
-  rentalMoubara?: number;
+export type AdminProduct = CatalogFields & {
+  id:string; nameAr?:string; nameEn?:string; productType?:string; active?:boolean;
+  purchaseSatin?:number; purchaseMoubara?:number; rentalSatin?:number; rentalMoubara?:number;
+  revision?:Timestamp; fresh?:boolean;
 };
-
-export async function loadAdminProducts(): Promise<AdminProduct[]> {
-  const snap = await getDocs(collection(db, "products"));
-  return snap.docs.map((x) => ({ id: x.id, ...x.data() }));
+export function newProduct():AdminProduct{
+  return {id:doc(collection(db,"products")).id, fresh:true, active:false,productType:"fullOutfit",
+    availabilityStatus:"available",stockQuantity:0,rentalCapacity:0,imageUrls:[]};
 }
-
-export async function saveAdminProduct(product: AdminProduct) {
-  const ref = doc(db, "products", product.id);
-  await updateDoc(ref, {
-    nameAr: String(product.nameAr ?? ""),
-    nameEn: String(product.nameEn ?? ""),
-    active: product.active !== false,
-    purchaseSatin: Math.max(0, Number(product.purchaseSatin ?? 0)),
-    purchaseMoubara: Math.max(0, Number(product.purchaseMoubara ?? 0)),
-    rentalSatin: Math.max(0, Number(product.rentalSatin ?? 0)),
-    rentalMoubara: Math.max(0, Number(product.rentalMoubara ?? 0)),
-    updatedAt: serverTimestamp(),
+export async function loadAdminProducts():Promise<AdminProduct[]>{
+  const snap=await getDocs(collection(db,"products"));
+  return snap.docs.map(x=>{
+    const d=x.data();
+    return {...d,id:x.id,revision:d.updatedAt??null,fresh:false,
+      restockDay:d.restockDate?.toDate?.().toISOString().slice(0,10)??"",
+      imageUrls:d.imageUrls??(d.imageUrl?[d.imageUrl]:[])} as AdminProduct;
   });
+}
+export async function saveAdminProduct(p:AdminProduct){
+  const ref=doc(db,"products",p.id);
+  const status=p.availabilityStatus??"available";
+  const images=p.imageUrls??[];
+  const type=p.productType??"";
+  if(!p.nameAr?.trim()||!["fullOutfit","shawlAndCap","shawlOnly"].includes(type)
+    || prices.some(k=>!Number.isSafeInteger(p[k])||p[k]!<0)
+    || [p.stockQuantity,p.rentalCapacity,p.sortOrder??0].some(v=>!Number.isSafeInteger(v)||v!<0)
+    || images.length>6||images.some(url=>!url.startsWith("https://"))
+    || p.catalogColors?.length===0||p.catalogFabrics?.length===0)
+    throw new Error("راجعي الاسم والأسعار وكميتي البيع والكراء والألوان والأقمشة.");
+  const data={
+    nameAr:p.nameAr.trim(),nameEn:p.nameEn?.trim()??"",descriptionAr:p.descriptionAr??"",descriptionEn:p.descriptionEn??"",
+    productType:type,routeType:type==="fullOutfit"?"full":type==="shawlOnly"?"shawl":"shawl_cap",
+    active:status!=="archived"&&p.active!==false,availabilityStatus:status,sortOrder:p.sortOrder??0,
+    stockQuantity:p.stockQuantity,rentalCapacity:p.rentalCapacity,category:p.category??"",
+    purchaseAvailable:p.purchaseAvailable!==false,rentalAvailable:p.rentalAvailable!==false,
+    ...(p.catalogColors?{catalogColors:p.catalogColors}:{}),...(p.catalogFabrics?{catalogFabrics:p.catalogFabrics}:{}),
+    catalogSizes:p.catalogSizes??[],imageUrl:images[0]??"",imageUrls:images,
+    restockDate:p.restockDay?Timestamp.fromDate(new Date(p.restockDay+"T00:00:00Z")):null,
+    purchaseSatin:p.purchaseSatin,purchaseMoubara:p.purchaseMoubara,rentalSatin:p.rentalSatin,rentalMoubara:p.rentalMoubara,
+    updatedAt:serverTimestamp(),
+  };
+  await runTransaction(db,async tx=>{
+    const current=await tx.get(ref);
+    const revision=current.data()?.updatedAt;
+    if(p.fresh ? current.exists() : !current.exists() || (revision ? !p.revision || !revision.isEqual(p.revision) : !!p.revision))
+      throw new Error("تغيّر المنتج أو المخزون. أعيدي تحميل الصفحة قبل التعديل.");
+    if(p.fresh)tx.set(ref,{...data,createdAt:serverTimestamp()});else tx.update(ref,data);
+  });
+  const saved=await getDoc(ref);
+  return {...saved.data(),id:ref.id,fresh:false,revision:saved.data()?.updatedAt,restockDay:p.restockDay} as AdminProduct;
 }
 
 export type AdminDeliveryCity = {

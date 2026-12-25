@@ -2,7 +2,7 @@ export type ProductType = "fullOutfit" | "shawlAndCap" | "shawlOnly";
 export type OrderType = "شراء" | "كراء";
 export type DeliveryMethod = "homeDelivery" | "pickup";
 
-export type PublicProduct = {
+export type PublicProduct = import("./catalog").CatalogFields & {
   id: string;
   productType: ProductType;
   nameAr: string;

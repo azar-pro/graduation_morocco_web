@@ -3,9 +3,10 @@
 import {
   collection,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer,
+  getDocsFromServer,
 } from "firebase/firestore";
+import { visible,prices } from "./catalog";
 import { db } from "@/lib/firebase";
 import type {
   DeliveryCity,
@@ -60,7 +61,7 @@ const integer = (value: unknown, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : fallback;
 
 export async function loadShopSettings(): Promise<ShopSettings> {
-  const snap = await getDoc(doc(db, "settings", "shop"));
+  const snap = await getDocFromServer(doc(db, "settings", "shop"));
   if (!snap.exists()) return DEFAULT_SHOP;
   const d = snap.data();
   return {
@@ -81,7 +82,7 @@ export async function loadShopSettings(): Promise<ShopSettings> {
 }
 
 export async function loadOrderRules(): Promise<OrderRules> {
-  const snap = await getDoc(doc(db, "settings", "order_rules"));
+  const snap = await getDocFromServer(doc(db, "settings", "order_rules"));
   if (!snap.exists()) return DEFAULT_RULES;
   const d = snap.data();
   return {
@@ -93,27 +94,21 @@ export async function loadOrderRules(): Promise<OrderRules> {
 }
 
 export async function loadProducts(): Promise<PublicProduct[]> {
-  const snap = await getDocs(collection(db, "products"));
-  return snap.docs
-    .map((x) => ({ id: x.id, ...x.data() } as Record<string, unknown>))
-    .filter((x) => x.active !== false)
-    .filter((x) => ["fullOutfit", "shawlAndCap", "shawlOnly"].includes(String(x.productType)))
-    .map((x) => ({
-      id: String(x.id),
-      productType: String(x.productType) as PublicProduct["productType"],
-      nameAr: String(x.nameAr ?? x.name ?? "منتج تخرج"),
-      nameEn: String(x.nameEn ?? ""),
-      active: x.active !== false,
-      purchaseSatin: integer(x.purchaseSatin, 0),
-      purchaseMoubara: integer(x.purchaseMoubara, 0),
-      rentalSatin: integer(x.rentalSatin, 0),
-      rentalMoubara: integer(x.rentalMoubara, 0),
-    }));
+  const snap = await getDocsFromServer(collection(db, "products"));
+  return snap.docs.map(doc=>{
+    const x=doc.data();
+    return {...x, id:doc.id, nameAr:String(x.nameAr??x.name??""),
+      restockDay:x.restockDate?.toDate?.().toISOString().slice(0,10),
+      imageUrls:Array.isArray(x.imageUrls)?x.imageUrls:(x.imageUrl?[x.imageUrl]:[])
+    } as PublicProduct;
+  }).filter(p=>visible(p) && ["fullOutfit","shawlAndCap","shawlOnly"].includes(p.productType)
+    && prices.every(k=>Number.isSafeInteger(p[k]) && p[k]>=0))
+    .sort((a,b)=>(a.sortOrder??0)-(b.sortOrder??0));
 }
 
 export async function loadDeliveryCities(): Promise<DeliveryCity[]> {
   try {
-    const snap = await getDocs(collection(db, "delivery_settings"));
+    const snap = await getDocsFromServer(collection(db, "delivery_settings"));
     const dynamic = snap.docs
       .map((x) => ({ id: x.id, ...x.data() } as Record<string, unknown>))
       .filter((x) => x.type === "city" && x.active !== false)

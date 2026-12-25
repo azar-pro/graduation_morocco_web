@@ -1,4 +1,5 @@
 "use client";
+import { CatalogPicker } from "@/components/CatalogPicker";
 
 import { FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DateTime } from "luxon";
@@ -177,6 +178,7 @@ export default function OrderClient() {
               className={draft.orderType === value ? "choice active" : "choice"}
               onClick={() => {
                 patch("orderType", value);
+                patch("catalogProductId","");
                 if (value === "كراء") {
                   setDraft((d) => ({
                     ...d,
@@ -196,13 +198,9 @@ export default function OrderClient() {
       <section className="formSection">
         <StepHeading number={2}>المنتج</StepHeading>
         <div className="fieldGrid">
-          <label>المنتج
-            <select value={draft.productType} onChange={(e) => patch("productType", e.target.value as OrderDraft["productType"])}>
-              <option value="fullOutfit">بدلة كاملة</option>
-              <option value="shawlAndCap">وشاح وقبعة</option>
-              <option value="shawlOnly">وشاح فقط</option>
-            </select>
-          </label>
+          <CatalogPicker products={products} draft={draft} quantity={1}
+            onChange={(p,fabric,shawlColor,size)=>setDraft(d=>({...d,catalogProductId:p.id,
+              productType:p.productType,fabric:fabric as OrderDraft["fabric"],shawlColor,size}))}/>
           {draft.productType !== "shawlOnly" && (
             <label>الجنس
               <select value={draft.gender} onChange={(e) => patch("gender", e.target.value as OrderDraft["gender"])}>
@@ -211,15 +209,6 @@ export default function OrderClient() {
               </select>
             </label>
           )}
-          <label>القماش
-            <select value={draft.fabric} onChange={(e) => patch("fabric", e.target.value as OrderDraft["fabric"])}>
-              <option value="ساتان">ساتان</option>
-              <option value="موبرة">موبرة</option>
-            </select>
-          </label>
-          <label>لون الوشاح
-            <input value={draft.shawlColor} onChange={(e) => patch("shawlColor", e.target.value)} maxLength={80} required />
-          </label>
         </div>
       </section>
 

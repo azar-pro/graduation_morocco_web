@@ -1,3 +1,4 @@
+import { allocate } from "@/lib/inventory";
 import { NextResponse } from "next/server";
 import { DateTime } from "luxon";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
@@ -210,44 +211,41 @@ export async function POST(request: Request) {
     });
     if (protection.replay) return NextResponse.json(protection.replay, { status: 200 });
 
-    const [productsSnap, citiesSnap, shopSnap, rulesSnap] = await Promise.all([
-      db.collection("products").get(),
-      db.collection("delivery_settings").where("type", "==", "city").get(),
-      db.doc("settings/shop").get(),
-      db.doc("settings/order_rules").get(),
-    ]);
-
-    const products = productsSnap.docs.map((snap) => {
-      const d = snap.data();
-      return {
-        id: snap.id, productType: d.productType, nameAr: d.nameAr ?? d.name ?? "منتج تخرج",
-        nameEn: d.nameEn ?? "", active: d.active !== false,
-        purchaseSatin: d.purchaseSatin, purchaseMoubara: d.purchaseMoubara,
-        rentalSatin: d.rentalSatin, rentalMoubara: d.rentalMoubara,
-      } as PublicProduct;
-    });
-    const cityMap = new Map(DEFAULT_CITIES.map((city) => [city.name, city]));
-    for (const snap of citiesSnap.docs) {
-      const d = snap.data();
-      const name = String(d.name ?? "").trim();
-      if (!name || name === "Fes" || d.active === false) continue;
-      cityMap.set(name, {
-        id: snap.id,
-        name,
-        price: Number.isFinite(d.price) ? Math.trunc(d.price) : 60,
-        active: true,
-      });
-    }
-    const cities = [...cityMap.values()];
-    const shop = readShop(shopSnap.exists ? shopSnap.data() ?? {} : {});
-    const rules = readRules(rulesSnap.exists ? rulesSnap.data() ?? {} : {});
-    const order = validateAndBuild(draft, products, cities, shop, rules);
-
-    const year = DateTime.now().setZone(TZ).year;
-    const counterRef = db.doc(`order_number_counters/${year}`);
+    if(typeof draft.catalogProductId !== "string" || !draft.catalogProductId || draft.catalogProductId.includes("/") || draft.catalogProductId.length>256)
+      throw new Error("اختاري المنتج من القائمة الحالية.");
     const transactionResult = await db.runTransaction(async (transaction) => {
       const cached = await readIdempotentResponse(transaction, protection);
       if (cached) return { response: cached, replay: true as const };
+      const [productSnap, citiesSnap, shopSnap, rulesSnap] = await Promise.all([
+        transaction.get(db.collection("products").doc(draft.catalogProductId!)),
+        transaction.get(db.collection("delivery_settings").where("type", "==", "city")),
+        transaction.get(db.doc("settings/shop")),
+        transaction.get(db.doc("settings/order_rules")),
+      ]);
+  
+      const product = {...productSnap.data(),id:productSnap.id} as PublicProduct;
+      if (!productSnap.exists || product.productType !== draft.productType || product.active === false)
+        throw new Error("المنتج المحدد غير متاح حالياً.");
+      const products = [{...product,active:true}];
+      const cityMap = new Map(DEFAULT_CITIES.map((city) => [city.name, city]));
+      for (const snap of citiesSnap.docs) {
+        const d = snap.data();
+        const name = String(d.name ?? "").trim();
+        if (!name || name === "Fes" || d.active === false) continue;
+        cityMap.set(name, {
+          id: snap.id,
+          name,
+          price: Number.isFinite(d.price) ? Math.trunc(d.price) : 60,
+          active: true,
+        });
+      }
+      const cities = [...cityMap.values()];
+      const shop = readShop(shopSnap.exists ? shopSnap.data() ?? {} : {});
+      const rules = readRules(rulesSnap.exists ? rulesSnap.data() ?? {} : {});
+      const order = validateAndBuild(draft, products, cities, shop, rules);
+  
+      const year = DateTime.now().setZone(TZ).year;
+      const counterRef = db.doc(`order_number_counters/${year}`);
       const counterSnap = await transaction.get(counterRef);
       const initial = year === 2026 ? 17 : 0;
       const stored = counterSnap.exists ? Number(counterSnap.data()?.lastNumber ?? initial) : initial;
@@ -310,7 +308,8 @@ export async function POST(request: Request) {
           orderData.depositRequiredAmount = depositAmount;
         }
       }
-      transaction.create(orderRef, orderData);
+      await allocate(db,transaction,product,draft,number,1,order.scheduled.toMillis());
+      transaction.create(orderRef, {...orderData,inventoryVersion:1,size:draft.size??""});
       transaction.create(trackingRef, {
         orderNumber: number, status: "received", orderType: draft.orderType,
         productType: draft.productType, createdAt: FieldValue.serverTimestamp(),
@@ -339,6 +338,6 @@ export async function POST(request: Request) {
     }
     const message = error instanceof Error ? error.message : "تعذر إرسال الطلب.";
     const status = /not configured|service-account/i.test(message) ? 503 : 400;
-    return NextResponse.json({ error: status === 503 ? "الخادم غير مكتمل الإعداد بعد." : message }, { status });
+    return NextResponse.json({ error: status === 503 ? "الخادم غير مكتمل الإعداد بعد." : /^[\u0600-\u06ff]/.test(message) ? message : "تعذر إتمام الطلب. يرجى المحاولة مجدداً." }, { status });
   }
 }

@@ -34,6 +34,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Catalog and interval tests
+        run: node scripts/catalog.test.mjs
       - name: Firestore rules tests
         run: npm run test:rules
 

@@ -22,6 +22,8 @@ export type GroupOrderDraft = {
   members: string[];
   membersExcelUrl?: string | null;
   membersExcelName?: string | null;
+  catalogProductId?: string;
+  size?: string;
   productType: "fullOutfit" | "shawlAndCap";
   fabric: "ساتان" | "موبرة";
   shawlColor: string;

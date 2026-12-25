@@ -1,16 +1,18 @@
 "use client";
+import { CatalogPicker } from "@/components/CatalogPicker";
 
 import Image from "next/image";
 
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { loadProducts, loadDeliveryCities } from "@/lib/public-data";
+import type { PublicProduct } from "@/lib/order-types";
+import { matches } from "@/lib/catalog";
+import { useEffect, FormEvent, useMemo, useRef, useState } from "react";
 import { DateTime } from "luxon";
 import { submitGroupOrder, type GroupOrderDraft, type GroupPrintingOption } from "@/lib/group-orders";
 import { uploadGraduationImage } from "@/lib/image-upload";
 import { uploadGroupExcel } from "@/lib/group-file-upload";
 
 const TIMES = Array.from({ length: 13 }, (_, i) => `${String(i + 9).padStart(2, "0")}:00`);
-const CITIES = ["Fes","Meknes","Sefrou","Ifrane","El Hajeb","Taza","Rabat","Casablanca","Marrakech","Tangier","Agadir","Oujda","Tetouan","Nador"];
-
 const initial: GroupOrderDraft = {
   orderType: "شراء",
   quantity: 5,
@@ -43,6 +45,14 @@ export default function GroupOrderClient() {
   const [excelFile, setExcelFile] = useState<{ name: string; url: string } | null>(null);
   const [expandedPrinting, setExpandedPrinting] = useState<"rightShawl" | "leftShawl" | "backShawl" | "cap" | null>(null);
 
+  const [products,setProducts]=useState<PublicProduct[]>([]);
+  const [cities,setCities]=useState<string[]>([]);
+  useEffect(()=>{
+    Promise.all([loadProducts(),loadDeliveryCities()]).then(([items,places])=>{
+      setProducts(items);setCities(places.map(c=>c.name));
+    }).catch(()=>setMessage("تعذر تحميل المنتجات والتوصيل."));
+  },[]);
+  const selected=products.find(p=>matches(p,draft,draft.quantity));
   const minDate = useMemo(
     () => DateTime.now().setZone("Africa/Casablanca").plus({ days: 2 }).toFormat("yyyy-MM-dd"),
     [],
@@ -134,7 +144,7 @@ export default function GroupOrderClient() {
               className={draft.orderType === type ? "choice active" : "choice"}
               onClick={() => setDraft((d) => ({
                 ...d,
-                orderType: type,
+                orderType: type, catalogProductId: "",
                 productType: type === "كراء" ? "fullOutfit" : d.productType,
                 rightShawl: type === "كراء" ? { enabled: false, type: "", text: "", logoPath: null } : d.rightShawl,
                 leftShawl: type === "كراء" ? { enabled: false, type: "", text: "", logoPath: null } : d.leftShawl,
@@ -194,23 +204,10 @@ export default function GroupOrderClient() {
       <section className="formSection">
         <h2>3. المنتج</h2>
         <p className="sectionHint">اختر القماش ولون الوشاح لجميع أفراد المجموعة.</p>
-        {draft.orderType === "شراء" && (
-          <div className="choiceGrid">
-            <button type="button" className={draft.productType === "fullOutfit" ? "choice active" : "choice"}
-              onClick={() => setDraft((d) => ({ ...d, productType: "fullOutfit" }))}>بدلة تخرج كاملة</button>
-            <button type="button" className={draft.productType === "shawlAndCap" ? "choice active" : "choice"}
-              onClick={() => setDraft((d) => ({ ...d, productType: "shawlAndCap" }))}>وشاح وقبعة فقط دون البدلة</button>
-          </div>
-        )}
         <div className="fieldGrid">
-          <label>القماش
-            <select value={draft.fabric} onChange={(e) => setDraft((d) => ({ ...d, fabric: e.target.value as GroupOrderDraft["fabric"] }))}>
-              <option value="ساتان">ساتان</option><option value="موبرة">موبرة</option>
-            </select>
-          </label>
-          <label>لون الوشاح
-            <input value={draft.shawlColor} onChange={(e) => setDraft((d) => ({ ...d, shawlColor: e.target.value }))} maxLength={80} required />
-          </label>
+          <CatalogPicker group products={products} draft={draft} quantity={draft.quantity}
+            onChange={(p,fabric,shawlColor,size)=>setDraft(d=>({...d,catalogProductId:p.id,
+              productType:p.productType as GroupOrderDraft["productType"],fabric:fabric as GroupOrderDraft["fabric"],shawlColor,size}))}/>
         </div>
       </section>
 
@@ -394,7 +391,7 @@ export default function GroupOrderClient() {
               disabled={draft.deliveryMethod === "pickup"}
               onChange={(e) => setDraft((d) => ({ ...d, city: e.target.value }))}
             >
-              {CITIES.map((city) => <option key={city} value={city}>{city}</option>)}
+              {cities.map((city) => <option key={city} value={city}>{city}</option>)}
             </select>
           </label>
 
@@ -459,7 +456,7 @@ export default function GroupOrderClient() {
         />
       </section>
 
-      <button className="submitOrder" type="submit" disabled={submitting || uploading}>
+      <button className="submitOrder" type="submit" disabled={submitting || uploading || !selected}>
         {submitting ? "جاري إرسال الطلب…" : "إرسال الطلب الجماعي"}
       </button>
       <p className="privacyNote">لا يحتاج أي فرد من المجموعة إلى إنشاء حساب.</p>
