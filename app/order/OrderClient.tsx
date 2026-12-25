@@ -1,4 +1,5 @@
 "use client";
+import { available, fabrics } from "@/lib/catalog";
 import { CatalogPicker } from "@/components/CatalogPicker";
 
 import { FormEvent, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -72,8 +73,21 @@ export default function OrderClient() {
         setProducts(p);
         setCities(c);
         setShop(s);
-        setDraft(d=>({...d,paymentMethod:s.bankTransferEnabled?"bank_transfer":s.cashTransferAgencyEnabled?"cash_transfer_agency":"cash_at_store",
-          bankTransferPlan:s.depositPaymentEnabled?"deposit":s.fullPaymentEnabled?"full":""}));
+        const sku = new URLSearchParams(window.location.search).get("sku");
+        const item = p.find(product => product.id === sku);
+        const sale = item && s.purchaseEnabled && available(item, "شراء", 1);
+        const rental = item && s.rentalEnabled && available(item, "كراء", 1);
+        const picked = sale || rental ? item : undefined;
+        if (sku && !picked) setMessage("المنتج المطلوب غير متوفر حالياً. يمكنك اختيار منتج آخر.");
+        const mode = picked ? (sale ? "شراء" : "كراء") : s.purchaseEnabled ? "شراء" : "كراء";
+        setDraft(d=>({...d, orderType: mode,
+          ...(picked ? {
+            catalogProductId: picked.id, productType: picked.productType,
+            fabric: (picked.catalogFabrics?.[0] ?? fabrics[0]) as OrderDraft["fabric"],
+            size: picked.catalogSizes?.[0] ?? "", shawlColor: picked.catalogColors?.[0] ?? ""
+          } : {}),
+          paymentMethod:s.bankTransferEnabled?"bank_transfer":s.cashTransferAgencyEnabled?"cash_transfer_agency":"cash_at_store",
+          bankTransferPlan:mode==="كراء"?"":s.depositPaymentEnabled?"deposit":s.fullPaymentEnabled?"full":""}));
         setRules(r);
       })
       .catch(() => setMessage("تعذر تحميل إعدادات الطلب الحالية."))
@@ -176,7 +190,7 @@ export default function OrderClient() {
         <StepHeading number={1}>نوع الطلب</StepHeading>
         <div className="choiceGrid">
           {(["شراء", "كراء"] as const).map((value) => (
-            <button type="button" key={value}
+            <button type="button" key={value} disabled={value==="شراء"?!shop.purchaseEnabled:!shop.rentalEnabled}
               className={draft.orderType === value ? "choice active" : "choice"}
               onClick={() => {
                 if(draft.orderType===value)return;
