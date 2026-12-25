@@ -142,7 +142,8 @@ function AdminGroupOrderDetailContent(){
               <section className="adminDetailCard">
                 <h2>المنتج والتخصيص الموحد</h2>
                 <dl>
-                  <div><dt>المنتج</dt><dd>{String(order.productType)==="shawlAndCap" ? "وشاح وقبعة فقط دون البدلة" : "بدلة تخرج كاملة"}</dd></div>
+                  <div><dt>المقاس</dt><dd>{String(order.size||"—")}</dd></div>
+                  <div><dt>المنتج</dt><dd>{String(order.catalogProductNameAr??(order.productType==="shawlAndCap" ? "وشاح وقبعة فقط دون البدلة" : "بدلة تخرج كاملة"))}</dd></div>
                   <div><dt>نطاق التخصيص</dt><dd>تصميم واحد معمم على جميع أفراد المجموعة</dd></div>
                 </dl>
                 {(["rightShawl","leftShawl","backShawl","cap"] as const).map((key) => {

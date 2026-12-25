@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import RentalCalendar from "./RentalCalendar";
 import AdminGuard from "./AdminGuard";
 import type { AdminProfile } from "@/lib/admin-auth";
 import { signOutAdmin } from "@/lib/admin-auth";
@@ -73,7 +74,7 @@ function AdminDashboardContent({ profile }: { profile: AdminProfile }) {
     const q = search.trim().toLowerCase();
     if (!q) return orders;
     return orders.filter((order) =>
-      [order.orderNumber, order.fullName, order.phoneNumber]
+      [order.orderNumber, order.fullName, order.phoneNumber,order.city,order.catalogProductNameAr,order.productType,order.deliveryDate,statusLabels[String(order.status)]]
         .some((value) => String(value ?? "").toLowerCase().includes(q)),
     );
   }, [orders, search]);
@@ -82,7 +83,7 @@ function AdminDashboardContent({ profile }: { profile: AdminProfile }) {
     const q = search.trim().toLowerCase();
     if (!q) return groups;
     return groups.filter((order) =>
-      [order.groupOrderNumber, order.responsibleName, order.phoneNumber]
+      [order.groupOrderNumber, order.responsibleName, order.phoneNumber,order.city,order.catalogProductNameAr,order.productType,order.deliveryDate,statusLabels[String(order.status)]]
         .some((value) => String(value ?? "").toLowerCase().includes(q)),
     );
   }, [groups, search]);
@@ -145,6 +146,7 @@ function AdminDashboardContent({ profile }: { profile: AdminProfile }) {
             </div>
             <nav>
               <a href="#overview">نظرة عامة</a>
+              <a href="#rentals">تقويم الكراء</a>
               <a href="#orders">الطلبات</a>
               <a href="#groups">الطلبات الجماعية</a>
               <a href="/admin/products">المنتجات</a>
@@ -187,10 +189,12 @@ function AdminDashboardContent({ profile }: { profile: AdminProfile }) {
               <article><span>ضمانات المجموعات بانتظار التحصيل</span><strong>{money(groupRentalDepositsPending)}</strong></article>
             </section>
 
+            <RentalCalendar/>
+            <p>الإحصائيات والبحث يشملان آخر 100 طلب من كل نوع.</p>
             <div className="adminSearch">
               <input
                 type="search"
-                placeholder="ابحث برقم الطلب، الاسم أو الهاتف"
+                placeholder="ابحث برقم الطلب، الاسم، الهاتف، المدينة، المنتج أو الحالة"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -219,7 +223,7 @@ function AdminDashboardContent({ profile }: { profile: AdminProfile }) {
                             value={String(order.status ?? "received")}
                             onChange={async (e) => {
                               const status = e.target.value;
-                              await updateOrderStatus(String(order.orderNumber ?? order.id), status);
+                              try { await updateOrderStatus(String(order.orderNumber ?? order.id), status); } catch { setMessage("تعذّر تغيير الحالة. تحققي من حالة الطلب والمخزون."); return; }
                               setOrders((items) => items.map((item) =>
                                 item.id === order.id ? { ...item, status } : item
                               ));
@@ -258,7 +262,7 @@ function AdminDashboardContent({ profile }: { profile: AdminProfile }) {
                             value={String(order.status ?? "received")}
                             onChange={async (e) => {
                               const status = e.target.value;
-                              await updateGroupOrderStatus(String(order.groupOrderNumber ?? order.id), status);
+                              try { await updateGroupOrderStatus(String(order.groupOrderNumber ?? order.id), status); } catch { setMessage("تعذّر تغيير الحالة. تحققي من حالة الطلب والمخزون."); return; }
                               setGroups((items) => items.map((item) =>
                                 item.id === order.id ? { ...item, status } : item
                               ));

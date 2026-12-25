@@ -61,12 +61,6 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
 
-      - name: Check available transitive patches
-        run: |
-          npm pkg set overrides.tar="^8.0.2"
-          npm update cross-spawn tar websocket-driver --package-lock-only --ignore-scripts --no-audit
-          git diff -- package-lock.json
-          git restore package.json package-lock.json
       - name: Dependency security audit
         run: |
           npm audit --json > npm-audit.json || true
