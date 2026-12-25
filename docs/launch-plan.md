@@ -1,0 +1,25 @@
+# Graduation Morocco | Commercial launch log — 2026-12-25
+
+Release decision: HOLD. No production changes authorized. Only synthetic data in demo-graduation-morocco for automated checks. Never put service account files or customer records in the repository.
+
+## P0 — order safety
+
+- Web work is stacked on #7 (dependency lock, server APIs, idempotency, admin rules). Review bilingual #3 separately against the new forms. Check CI on each revision.
+- Implemented in draft: exact SKU and options on individual/group forms, catalog and interval checks (lib/catalog.ts), transactions in both API routes and lib/inventory.ts, stock restoration on cancellation with history in lib/admin-data.ts. Quantities are per product, shared across its variants. One size per group. Missing sale quantity or rental capacity closes that mode. Verify actual counts and outstanding legacy bookings before cutover. Do not duplicate old reservations.
+- Delivery uses configured active city records only. Verify all city names and fees, including Fes, payment and deposit settings, contacts, shop hours and policies with owner. No guessed stock or automatic catalog seed.
+- Shared database: Web expects privileged server checkout. Flutter draft #3 still writes directly and its rules are incompatible. Keep one authority. Do not deploy either ruleset independently. Before release migrate Flutter order submission, tracking and inventory-changing admin actions to the same authority and test legacy orders. Do not expose service credentials in mobile clients.
+- Required checks: npm ci, audit, lint, build, existing Firestore rules and request protection tests, scripts/catalog.test.mjs and scripts/checkout.test.mjs on emulator. Test cancellation twice, simultaneous bookings, configured payments, old order visibility, refunds, late returns, offline retry, uploads, unauthorized access. Check CI evidence in PR.
+- Confirm staging domain and isolated Firebase, auth redirects and server account match, private handling of group rosters and customer imagery. Verify tracking confidentiality, hosting limits, upload policy and credential scopes. No production testing.
+## P1 — daily operations
+
+- Products: review editor, order, photos, sizes and AR/EN content with staff. Add per-variant allocation where required, rental calendar, late return alerts and reconciliation. Confirm turnaround time.
+- Orders: verify status/payment history, admin search, filters, exports, receipts/invoices, reporting, notifications, support, policies, content and discount controls.
+- Verify bilingual RTL/LTR, responsive layouts, keyboard navigation, image performance and links in Chrome, Firefox and Safari. Confirm canonical host in robots and sitemap.
+## P2
+
+- Tune media sizes and page performance with staging measurements. Review trends after launch.
+## Release and rollback
+
+Before approval record both SHAs, deployed rules/indexes, hosting configuration and backup location privately. Obtain verified database backup and rehearse restore in isolation. Freeze new orders during cutover and reconcile counters, active rentals and payments. Smoke-test before reopening. On failure pause intake, restore last compatible app/server/rules set together, preserve post-cutover orders and reconcile inventory before reopening. Never blindly overwrite live orders. Production merge and deployment require explicit owner approval.
+
+2026-12-25: Web CI 51784130354 passed catalog, rules, request protection, lint and build. Dependency gate failed. Resolve locked transitive dependencies and rerun all checks including checkout isolation.

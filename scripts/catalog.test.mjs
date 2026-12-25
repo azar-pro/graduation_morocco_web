@@ -14,3 +14,6 @@ assert.throws(()=>reserve(first,"order2",day+1,1,2,0));
 const next=reserve(first,"order2",2*day,2,2,0);
 assert.equal(Object.keys(reserve(next,"order3",day+10,1,3,0)).length,3);
 console.log("catalog and interval checks passed");
+const {deliveryCities}=await import("../lib/catalog.ts");
+assert.deepEqual(deliveryCities([{id:"fes",data:()=>({active:false,price:20})}]),[]);
+assert.equal(deliveryCities([{id:"fes",data:()=>({price:23})}])[0].price,23);

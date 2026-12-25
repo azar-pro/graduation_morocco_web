@@ -42,6 +42,8 @@ jobs:
 
       - name: Build
         run: npm run build
+      - name: Checkout concurrency against demo Firestore
+        run: npx firebase emulators:exec --only firestore --project demo-graduation-morocco "node scripts/checkout.test.mjs"
 
   audit:
     runs-on: ubuntu-latest
@@ -61,9 +63,10 @@ jobs:
 
       - name: Check available transitive patches
         run: |
+          npm pkg set overrides.tar="^8.0.2"
           npm update cross-spawn tar websocket-driver --package-lock-only --ignore-scripts --no-audit
           git diff -- package-lock.json
-          git restore package-lock.json
+          git restore package.json package-lock.json
       - name: Dependency security audit
         run: |
           npm audit --json > npm-audit.json || true
