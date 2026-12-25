@@ -48,6 +48,14 @@ try{
   const rent={orderType:"كراء"};
   const race=await Promise.all([submit(rent,randomUUID(),true),submit(rent,randomUUID(),true)]);
   assert.deepEqual(race.map(r=>r.status).sort(),[201,400]);
+  for (const orderNumber of [replay.data.orderNumber, race.find(r=>r.status===201).data.groupOrderNumber]) {
+    for (const phone of ["0612345679",draft.phoneNumber]) {
+      const result=await fetch(origin+"/api/track",{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({orderNumber,phone})});
+      assert.equal(result.status,200);
+      assert.deepEqual(await result.json(),phone===draft.phoneNumber ? [{orderNumber,status:"received"}] : []);
+    }
+  }
   assert.equal((await submit(rent)).status,400);
   assert.equal((await submit({...rent,deliveryDate:date(7)})).status,201);
   assert.equal((await submit({...rent,deliveryDate:date(9),paymentMethod:"bank_transfer",bankTransferPlan:""})).status,201);

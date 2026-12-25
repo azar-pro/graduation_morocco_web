@@ -57,9 +57,9 @@ try {
     quantity: 5,
   }));
 
-  console.log("[rules-test] public tracking lookup remains available by order number");
-  await assertSucceeds(getDoc(doc(publicDb, "order_tracking", orderNumber)));
-  await assertSucceeds(getDoc(doc(publicDb, "order_tracking", groupNumber)));
+  console.log("[rules-test] reject direct tracking reads");
+  await assertFails(getDoc(doc(publicDb, "order_tracking", orderNumber)));
+  await assertFails(getDoc(doc(publicDb, "order_tracking", groupNumber)));
   await assertFails(getDoc(doc(publicDb, "order_tracking", "not-an-order-number")));
   await assertFails(getDoc(doc(publicDb, "tracking_phone_lookup", "0612345678")));
   await assertFails(getDocs(collection(publicDb, "group_orders")));

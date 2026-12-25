@@ -60,7 +60,7 @@ export async function prepareRequestProtection(args: {
     throw new RequestProtectionError("تعذر التحقق من محاولة الإرسال. حدّث الصفحة ثم أعد المحاولة.", 400);
   }
 
-  const addressHash = sha256(clientAddress(request));
+
   const payloadHash = sha256(rawBody);
   const idempotencyRef = db.collection("order_idempotency")
     .doc(sha256(`${scope}:${idempotencyKey}`));
@@ -77,6 +77,13 @@ export async function prepareRequestProtection(args: {
     }
   }
 
+  await enforceRateLimit(db, request, scope, maxRequests, windowMs);
+  return { idempotencyRef, payloadHash, replay: null };
+}
+
+export async function enforceRateLimit(db: Firestore, request: Request,
+  scope: "individual-order" | "group-order" | "tracking", maxRequests: number, windowMs: number) {
+  const addressHash = sha256(clientAddress(request));
   const now = Date.now();
   const windowStartMs = Math.floor(now / windowMs) * windowMs;
   const rateRef = db.collection("request_rate_limits").doc(sha256(`${scope}:${addressHash}`));
@@ -105,7 +112,7 @@ export async function prepareRequestProtection(args: {
     );
   }
 
-  return { idempotencyRef, payloadHash, replay: null };
+
 }
 
 export async function readIdempotentResponse(
