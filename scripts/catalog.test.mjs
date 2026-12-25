@@ -17,3 +17,9 @@ console.log("catalog and interval checks passed");
 const {deliveryCities}=await import("../lib/catalog.ts");
 assert.deepEqual(deliveryCities([{id:"fes",data:()=>({active:false,price:20})}]),[]);
 assert.equal(deliveryCities([{id:"fes",data:()=>({price:23})}])[0].price,23);
+
+import {parseRoster} from "../lib/group-file-upload.ts";
+assert.deepEqual(parseRoster("أ\r\nب\r\n",2),["أ","ب"]);
+assert.equal(parseRoster("a\tb\nc",2),null);
+assert.equal(parseRoster("a\n\nb",3),null);
+assert.equal(parseRoster("a",2),null);

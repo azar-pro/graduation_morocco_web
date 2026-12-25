@@ -5,6 +5,7 @@ const UPLOAD_PRESET = "graduation_unsigned";
 const MAX_BYTES = 10 * 1024 * 1024;
 
 export async function uploadGraduationImage(file: File): Promise<string> {
+  if (process.env.NEXT_PUBLIC_STORE_ENV !== "production") throw new Error("رفع الصور الخارجية معطل في بيئة الاختبار.");
   if (!file || file.size <= 0) throw new Error("الصورة المختارة غير صالحة.");
   if (file.size > MAX_BYTES) throw new Error("يجب أن يكون حجم الصورة أقل من 10 MB.");
   if (!file.type.startsWith("image/")) throw new Error("الملف المختار يجب أن يكون صورة.");

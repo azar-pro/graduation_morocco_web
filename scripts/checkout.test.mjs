@@ -45,6 +45,7 @@ try{
   assert.equal(replay.data.orderNumber,pair[i].data.orderNumber);
   assert.equal((await product.get()).get("stockQuantity"),0);
   assert.equal((await db.collection("orders").get()).size,1);
+  if(process.env.PLAYWRIGHT_CORE) await (await import("./browser.mjs")).browserCheck(replay.data.orderNumber);
   const rent={orderType:"كراء"};
   const race=await Promise.all([submit(rent,randomUUID(),true),submit(rent,randomUUID(),true)]);
   assert.deepEqual(race.map(r=>r.status).sort(),[201,400]);
@@ -66,6 +67,7 @@ try{
   await db.doc("delivery_settings/fes").set({price:23,active:true});
   assert.equal((await submit({deliveryMethod:"homeDelivery",address:"Test street",paymentMethod:"bank_transfer",bankTransferPlan:"deposit"})).data.quote.total,173);
   await product.update({stockQuantity:5});
+  assert.equal((await submit({membersExcelUrl:"https://example.org/list.xlsx"},randomUUID(),true)).status,400);
   assert.equal((await submit({},randomUUID(),true)).status,201);
   assert.equal((await product.get()).get("stockQuantity"),0);
   await product.update({availabilityStatus:"archived",stockQuantity:4});

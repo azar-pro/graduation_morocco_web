@@ -59,14 +59,9 @@ export async function POST(request: Request) {
 
 
     const members = Array.isArray(draft.members) ? draft.members.map((x) => String(x).trim()).filter(Boolean) : [];
-    const excelUrl = draft.orderType === "شراء" ? String(draft.membersExcelUrl ?? "").trim() || null : null;
-    const excelName = draft.orderType === "شراء" ? String(draft.membersExcelName ?? "").trim() || null : null;
+    if (draft.membersExcelUrl || draft.membersExcelName) throw new Error("الصق الأسماء مباشرة دون رفع الملف.");
     if (draft.orderType === "شراء") {
-      if (excelUrl) {
-        if (!/^https:\/\//i.test(excelUrl) || excelUrl.length > 2048 || !excelName || excelName.length > 180) throw new Error("ملف Excel المرفق غير صالح. أعد رفع الملف.");
-      } else if (members.length !== quantity) {
-        throw new Error("أدخل اسمًا لكل فرد أو أرفق ملف Excel يحتوي على أسماء المجموعة.");
-      }
+      if (members.length !== quantity) throw new Error("أدخل اسمًا لكل فرد.");
       if (members.length > 100 || members.some((member) => !member || member.length > 120)) throw new Error("تحقق من أسماء أفراد المجموعة.");
     }
     if (!["fullOutfit", "shawlAndCap"].includes(draft.productType)) throw new Error("نوع المنتج غير صالح.");
@@ -183,8 +178,8 @@ export async function POST(request: Request) {
         deliveryMethod: draft.deliveryMethod, address: draft.deliveryMethod === "pickup" ? "" : address,
         scheduledAt: Timestamp.fromDate(scheduled.toUTC().toJSDate()),
         returnAt: returnAt ? Timestamp.fromDate(returnAt.toUTC().toJSDate()) : null,
-        members: isPurchase && !excelUrl ? members : [],
-        membersExcelUrl: excelUrl, membersExcelName: excelName,
+        members: isPurchase ? members : [],
+        membersExcelUrl: null, membersExcelName: null,
         productType: isPurchase ? draft.productType : "fullOutfit",
         rightShawl, leftShawl, backShawl, cap, referenceImages,
         customizationScope: "shared_group_design", notes,
