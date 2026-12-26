@@ -44,6 +44,13 @@ try{
   assert.equal((await submit()).status,400);
   assert.equal((await submit({orderType:"كراء"},randomUUID(),true)).status,400);
   await shop.update({maintenanceMode:false});
+  const year=new Intl.DateTimeFormat("en",{timeZone:"Africa/Casablanca",year:"numeric"}).format(new Date());
+  await db.doc("order_number_counters/"+year).set({lastNumber:29});
+  const legacy=db.doc("orders/GM-"+year+"-000030");
+  const oldTracking=db.doc("order_tracking/GM-"+year+"-000031");
+  await legacy.create({status:"completed"});
+  await oldTracking.create({status:"completed"});
+  const previousCount=(await db.collection("orders").get()).size;
   const keys=[randomUUID(),randomUUID()];
   const pair=await Promise.all(keys.map(key=>submit({},key)));
   assert.deepEqual(pair.map(r=>r.status).sort(),[201,400]);
@@ -53,7 +60,10 @@ try{
   assert.equal(replay.status,200);
   assert.equal(replay.data.orderNumber,pair[i].data.orderNumber);
   assert.equal((await product.get()).get("stockQuantity"),0);
-  assert.equal((await db.collection("orders").get()).size,1);
+  assert.equal((await db.collection("orders").get()).size,previousCount+1);
+  assert.equal(replay.data.orderNumber,"GM-"+year+"-000032");
+  assert.deepEqual((await legacy.get()).data(),{status:"completed"});
+  assert.deepEqual((await oldTracking.get()).data(),{status:"completed"});
   if(process.env.PLAYWRIGHT_CORE) await (await import("./browser.mjs")).browserCheck(replay.data.orderNumber,db);
   const rent={orderType:"كراء"};
   const race=await Promise.all([submit(rent,randomUUID(),true),submit(rent,randomUUID(),true)]);

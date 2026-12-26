@@ -4,7 +4,7 @@ import {createRequire} from "node:module";
 export async function browserCheck(orderNumber,db) {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST,"127.0.0.1:8080");
   const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE);
-  const browser=await chromium.launch({channel:"chrome",headless:true});
+  const browser=await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {channel:"chrome"}),headless:true});
   try {
     for(const width of [390,1366]){
       const page=await browser.newPage({viewport:{width,height:844}});

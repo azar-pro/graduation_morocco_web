@@ -23,3 +23,16 @@ assert.deepEqual(parseRoster("أ\r\nب\r\n",2),["أ","ب"]);
 assert.equal(parseRoster("a\tb\nc",2),null);
 assert.equal(parseRoster("a\n\nb",3),null);
 assert.equal(parseRoster("a",2),null);
+
+import {stagingConfig,verifyServiceProject} from "../lib/staging.ts";
+const stage="gm-test-staging";
+const config=stagingConfig(stage,"test-key","1:123:web:abc");
+assert.equal(config.authDomain,"gm-test-staging.firebaseapp.com");
+for (const id of [undefined,"demo-gm-staging","graduation-morocco-app","wrong.project-staging"]) {
+  assert.throws(()=>stagingConfig(id,"test-key","1:123:web:abc"));
+}
+assert.throws(()=>stagingConfig(stage,"","1:123:web:abc"));
+verifyServiceProject(stage,stage,"test@"+stage+".iam.gserviceaccount.com");
+assert.throws(()=>verifyServiceProject(stage,"graduation-morocco-app","test@"+stage+".iam.gserviceaccount.com"));
+assert.throws(()=>verifyServiceProject(stage,stage,"test@graduation-morocco-app.iam.gserviceaccount.com"));
+console.log("Staging separation tests passed");

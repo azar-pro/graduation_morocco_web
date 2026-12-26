@@ -1,14 +1,17 @@
+import { stagingConfig } from "./staging";
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
 
-const demo = process.env.NEXT_PUBLIC_STORE_ENV !== "production";
+const staging = process.env.NEXT_PUBLIC_STORE_ENV === "staging";
+const demo = !staging && process.env.NEXT_PUBLIC_STORE_ENV !== "production";
 const firebaseConfig = demo ? {
   projectId: "demo-graduation-morocco",
   apiKey: "demo-key",
   authDomain: "localhost",
   appId: "demo-app",
-} : {
+} : staging ? stagingConfig(process.env.NEXT_PUBLIC_STAGE_PROJECT_ID,
+  process.env.NEXT_PUBLIC_STAGE_API_KEY, process.env.NEXT_PUBLIC_STAGE_APP_ID) : {
   apiKey: "AIzaSyCr3ddxHE-oqLsS6pLZuzMxTIGrpDXjCWQ",
   authDomain: "graduation-morocco-app.firebaseapp.com",
   projectId: "graduation-morocco-app",
