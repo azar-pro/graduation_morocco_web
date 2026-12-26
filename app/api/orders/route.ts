@@ -222,7 +222,16 @@ export async function POST(request: Request) {
       const initial = year === 2026 ? 17 : 0;
       const stored = counterSnap.exists ? Number(counterSnap.data()?.lastNumber ?? initial) : initial;
       if (!Number.isSafeInteger(stored) || stored < 0 || stored > 999998) throw new Error("تعذر إنشاء رقم الطلب. يرجى التواصل معنا.");
-      const next = stored + 1;
+      // Older clients may have saved references without advancing the counter.
+      let next = Math.max(initial, stored) + 1;
+      const limit = Math.min(next + 32, 1000000);
+      while (next < limit) {
+        const candidate = `GM-${year}-${String(next).padStart(6, "0")}`;
+        const refs = await transaction.getAll(db.doc("orders/"+candidate), db.doc("order_tracking/"+candidate));
+        if (refs.every(ref => !ref.exists)) break;
+        next++;
+      }
+      if (next === limit) throw new Error("يرجى مراجعة عداد الطلبات قبل المتابعة.");
       const number = `GM-${year}-${String(next).padStart(6, "0")}`;
       const orderRef = db.doc(`orders/${number}`);
       const trackingRef = db.doc(`order_tracking/${number}`);
